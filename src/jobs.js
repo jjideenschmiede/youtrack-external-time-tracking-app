@@ -307,6 +307,8 @@ function onProviderResponse(ctx) {
       body = readBody(response);
     } else if (!request.optional) {
       if (response && response.code === 401 && credentials && credentials.accessToken) {
+        console.warn('external-time-tracking: access token rejected with 401 ' + rejectionReason(response) +
+          (credentials.refreshToken ? '' : ' (no refresh token saved)'));
         i18n.fail('providerAuthorizationExpired', {provider: provider.name});
       }
       provider.fail(response || {code: 0, response: null});
