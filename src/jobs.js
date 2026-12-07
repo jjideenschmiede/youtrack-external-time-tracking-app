@@ -142,7 +142,8 @@ function rejectionReason(response) {
   if (!error) {
     return '';
   }
-  return typeof error === 'string' ? error : [error.type, error.message].filter(Boolean).join(': ');
+  const hint = error.details && error.details.oauth_hint;
+  return typeof error === 'string' ? error : [error.type, error.message, hint].filter(Boolean).join(': ');
 }
 
 function keepOrphanedRenewal(ctx, user) {
