@@ -184,21 +184,31 @@ function renewedCredentials(user, provider, job, response, credentials, pendingC
   return provider.fail(response || {code: 0, response: null});
 }
 
-function revoke(ctx) {
-  const user = ctx.currentUser;
-  const account = common.readAccount(user);
-  const credentials = savedCredentials(user);
-  if (!account || !account.provider.oauth || !credentials || !credentials.refreshToken) {
+function revokeCredentials(ctx, provider, credentials) {
+  if (!provider || !provider.oauth || !credentials || !credentials.refreshToken) {
     return;
   }
   try {
-    const request = account.provider.oauth.revokeRequest(credentials);
+    const request = provider.oauth.revokeRequest(credentials);
     ctx.store('jobId', '');
     ctx.store('renewing', '');
-    account.provider.connection(credentials, 'en', request)
+    provider.connection(credentials, 'en', request)
       .postAsync(request.path, [], common.requestPayload(request), HANDLER);
   } catch (e) {
     console.warn('external-time-tracking: revoking the authorization failed: ' + (e && e.message));
+  }
+}
+
+function revoke(ctx) {
+  const account = common.readAccount(ctx.currentUser);
+  revokeCredentials(ctx, account ? account.provider : null, savedCredentials(ctx.currentUser));
+}
+
+function revokeReplaced(ctx, user, previous) {
+  const saved = savedCredentials(user);
+  if (previous.credentials && previous.credentials.refreshToken &&
+    (!saved || saved.refreshToken !== previous.credentials.refreshToken)) {
+    revokeCredentials(ctx, previous.account ? previous.account.provider : null, previous.credentials);
   }
 }
 
@@ -339,6 +349,7 @@ function onProviderResponse(ctx) {
       data = job.buffer;
       job.buffer = [];
     }
+    const previous = {account: common.readAccount(user), credentials: savedCredentials(user)};
     const step = tasks[job.kind].next(job, environment(ctx, credentials, job), request, data);
     if (step.request) {
       send(ctx, job, step.request, step.credentials || credentials, pendingCredentials || !!step.credentials);
@@ -347,6 +358,7 @@ function onProviderResponse(ctx) {
       if (job.cacheKey) {
         common.writeCache(user, job.cacheKey, step.result);
       }
+      revokeReplaced(ctx, user, previous);
     }
   } catch (e) {
     fail(job, e);
