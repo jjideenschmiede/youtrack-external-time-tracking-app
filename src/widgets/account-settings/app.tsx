@@ -38,7 +38,9 @@ const OAuthConnect: React.FC<{
   provider: ProviderInfo;
   onConnected: (status: AccountStatus) => void;
   label?: string;
-}> = ({provider, onConnected, label}) => {
+  help?: string;
+  secondary?: boolean;
+}> = ({provider, onConnected, label, help, secondary}) => {
   const api = useMemo(() => createApi(host), []);
   const {waiting, code, setCode, busy, error, start, reopen, submitCode, cancel} = useOAuthConnect(
     api, provider, onConnected
@@ -53,9 +55,9 @@ const OAuthConnect: React.FC<{
       )}
 
       {!waiting && (
-        <Row help={t('oauthHelp', {provider: provider.name})}>
+        <Row help={help ?? t('oauthHelp', {provider: provider.name})}>
           <div className="settings-actions">
-            <Button primary onClick={start} disabled={busy} loader={busy}>
+            <Button primary={!secondary} onClick={start} disabled={busy} loader={busy}>
               {label ?? t('oauthConnect', {provider: provider.name})}
             </Button>
           </div>
@@ -119,6 +121,15 @@ const Connected: React.FC<{
         </Row>
         <OAuthConnect provider={provider} onConnected={onConnected} label={t('oauthSwitch', {provider: provider.name})}/>
       </>
+    )}
+    {provider?.oauth && account.auth === 'oauth' && isOAuthAvailable() && (
+      <OAuthConnect
+        provider={provider}
+        onConnected={onConnected}
+        label={t('oauthReconnect')}
+        help={t('oauthReconnectHelp', {provider: provider.name})}
+        secondary
+      />
     )}
     <Row>
       <div className="settings-actions">
