@@ -49,7 +49,7 @@ async function poll<T>(host: HostAPI, id: string): Promise<T> {
   const started = Date.now();
   for (let attempt = 0; Date.now() - started < POLL_TIMEOUT; attempt++) {
     await wait(POLL_DELAYS[Math.min(attempt, POLL_DELAYS.length - 1)]);
-    const state = await request<JobState<T>>(host, 'account/job', {query: {id}});
+    const state = await request<JobState<T>>(host, 'account/job', {method: 'POST', body: {}, query: {id}});
     if (state.status === 'done') {
       return state.result as T;
     }

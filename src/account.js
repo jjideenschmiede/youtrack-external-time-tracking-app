@@ -47,10 +47,10 @@ exports.httpHandler = {
     },
     {
       scope: 'global',
-      method: 'GET',
+      method: 'POST',
       path: 'job',
       handle: (ctx) => {
-        common.respond(ctx, () => jobs.jobState(ctx.currentUser, ctx.request.getParameter('id')));
+        common.respond(ctx, () => jobs.jobState(ctx, ctx.request.getParameter('id')));
       }
     }
   ],

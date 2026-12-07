@@ -9,6 +9,7 @@ const CACHE_MAX_AGE = 24 * 3600 * 1000;
 const CACHE_MAX_KEYS = 80;
 const MAX_LABEL_LENGTH = 200;
 const MAX_NOTE_LENGTH = 512;
+const RENEWAL_LEASE = 20 * 1000;
 const OAUTH_CALLBACK_PATTERN = /^https?:\/\/[^\s?#]+\/api\/appResources\/[^\s?#/]+\/widgets\/oauth-callback\/index\.html$/;
 const OAUTH_CLIENT_MAX_AGE = 30 * 24 * 3600 * 1000;
 
@@ -44,6 +45,14 @@ function requestBody(ctx) {
 
 function isGuest(user) {
   return !user || user.login === 'guest';
+}
+
+function renewalRunning(user) {
+  return Number(user.extensionProperties.timeTrackingRenewal) + RENEWAL_LEASE > Date.now();
+}
+
+function markRenewal(user, running) {
+  user.extensionProperties.timeTrackingRenewal = running ? String(Date.now()) : null;
 }
 
 function readAccount(user) {
@@ -209,6 +218,7 @@ function updateLock(user, lock) {
 function disconnect(user, lang) {
   user.extensionProperties.timeTrackingAccount = null;
   user.extensionProperties.timeTrackingCredentials = null;
+  user.extensionProperties.timeTrackingRenewal = null;
   user.extensionProperties.timeTrackingPreferences = null;
   user.extensionProperties.timeTrackingCache = null;
   user.extensionProperties.timeTrackingClock = null;
@@ -611,6 +621,8 @@ function issueRefs(texts, currentUser) {
 exports.parseJson = parseJson;
 exports.respond = respond;
 exports.requestBody = requestBody;
+exports.renewalRunning = renewalRunning;
+exports.markRenewal = markRenewal;
 exports.readAccount = readAccount;
 exports.openSession = openSession;
 exports.publicAccount = publicAccount;

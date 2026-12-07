@@ -115,6 +115,13 @@ function canRefresh(provider, request, credentials) {
 }
 
 function refresh(ctx, job, request, credentials, pendingCredentials) {
+  if (!pendingCredentials) {
+    if (common.renewalRunning(ctx.currentUser)) {
+      job.waiting = request;
+      return;
+    }
+    common.markRenewal(ctx.currentUser, true);
+  }
   job.resume = request;
   job.renewing = credentials.expiresAt;
   dispatch(ctx, job, providers.find(job.provider).oauth.refreshRequest(credentials), credentials, pendingCredentials);
@@ -214,6 +221,21 @@ function finish(job, result) {
   job.state = {};
   job.buffer = [];
   job.request = null;
+  job.waiting = null;
+}
+
+function fail(job, e) {
+  const message = i18n.errorMessage(job.lang, e);
+  console.warn('external-time-tracking: ' + job.kind + ' failed: ' + message);
+  job.status = 'error';
+  job.finished = Date.now();
+  job.error = message;
+  job.params = {};
+  job.state = {};
+  job.buffer = [];
+  job.request = null;
+  job.resume = null;
+  job.waiting = null;
 }
 
 function onProviderResponse(ctx) {
@@ -233,6 +255,9 @@ function onProviderResponse(ctx) {
     if (job.resume) {
       const resume = job.resume;
       job.resume = null;
+      if (!pendingCredentials) {
+        common.markRenewal(user, false);
+      }
       const renewed = renewedCredentials(user, provider, job, response, credentials, pendingCredentials);
       dispatch(ctx, job, resume, renewed, pendingCredentials);
       writeJob(user, job);
@@ -275,24 +300,30 @@ function onProviderResponse(ctx) {
       }
     }
   } catch (e) {
-    const message = i18n.errorMessage(job.lang, e);
-    console.warn('external-time-tracking: ' + job.kind + ' failed: ' + message);
-    job.status = 'error';
-    job.finished = Date.now();
-    job.error = message;
-    job.params = {};
-    job.state = {};
-    job.buffer = [];
-    job.request = null;
-    job.resume = null;
+    fail(job, e);
   }
   writeJob(user, job);
 }
 
-function jobState(user, id) {
+function resumeWaiting(ctx, user, job) {
+  const request = job.waiting;
+  job.waiting = null;
+  try {
+    send(ctx, job, request, savedCredentials(user), false);
+  } catch (e) {
+    fail(job, e);
+  }
+  writeJob(user, job);
+}
+
+function jobState(ctx, id) {
+  const user = ctx.currentUser;
   const job = readJob(user, id);
   if (!job) {
     return {status: 'lost'};
+  }
+  if (job.status === 'pending' && job.waiting && !common.renewalRunning(user)) {
+    resumeWaiting(ctx, user, job);
   }
   if (job.status === 'error') {
     i18n.failRaw(job.error);

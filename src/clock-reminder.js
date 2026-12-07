@@ -100,6 +100,7 @@ function renewToken(ctx, user, clock, provider, credentials) {
   const request = provider.oauth.refreshRequest(credentials);
   ctx.store('login', user.login);
   ctx.store('clockId', String(clock.id));
+  ctx.store('renewing', String(credentials.expiresAt));
   provider.connection(credentials, i18n.userLanguage(user), request)
     .postAsync(request.path, [], common.requestPayload(request), RENEWED_HANDLER);
 }
@@ -128,6 +129,10 @@ exports.rule = entities.Issue.onSchedule({
       return;
     }
     if (needsRenewal(provider, credentials)) {
+      if (common.renewalRunning(user)) {
+        return;
+      }
+      common.markRenewal(user, true);
       renewToken(ctx, user, clock, provider, credentials);
     } else {
       checkClock(ctx, user, clock, provider, credentials);
@@ -136,25 +141,34 @@ exports.rule = entities.Issue.onSchedule({
   asyncFunctions: {
     onTokenRenewed: (ctx) => {
       const user = entities.User.findByLogin(ctx.load('login'));
-      const clock = user ? common.readClock(user) : null;
+      if (!user) {
+        return;
+      }
+      common.markRenewal(user, false);
+      const account = common.readAccount(user);
+      const provider = account ? account.provider : null;
+      const credentials = common.parseJson(user.extensionProperties.timeTrackingCredentials, null);
+      const response = ctx.response;
+      const succeeded = !!response && response.isSuccess;
+      let renewed = null;
+      if (succeeded && provider && provider.oauth && credentials && ctx.load('renewing') === String(credentials.expiresAt)) {
+        renewed = provider.oauth.parseToken(JSON.parse(response.response || '{}'), credentials.clientId, credentials);
+        user.extensionProperties.timeTrackingCredentials = JSON.stringify(renewed);
+      }
+      const clock = common.readClock(user);
       if (!clock || String(clock.id) !== ctx.load('clockId') || clock.reminded) {
         return;
       }
-      const provider = providers.find(clock.provider);
-      const credentials = common.parseJson(user.extensionProperties.timeTrackingCredentials, null);
-      const response = ctx.response;
       if (!provider || !credentials) {
         markReminded(user, clock);
         return;
       }
-      if (!response || !response.isSuccess) {
-        if (response && RENEWAL_REJECTED.indexOf(response.code) !== -1 && needsRenewal(provider, credentials)) {
+      if (!renewed) {
+        if (!succeeded && response && RENEWAL_REJECTED.indexOf(response.code) !== -1 && needsRenewal(provider, credentials)) {
           markReminded(user, clock);
         }
         return;
       }
-      const renewed = provider.oauth.parseToken(JSON.parse(response.response || '{}'), credentials.clientId, credentials);
-      user.extensionProperties.timeTrackingCredentials = JSON.stringify(renewed);
       checkClock(ctx, user, clock, provider, renewed);
     },
     onClockChecked: (ctx) => {
