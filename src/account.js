@@ -42,7 +42,10 @@ exports.httpHandler = {
       method: 'POST',
       path: 'disconnect',
       handle: (ctx) => {
-        common.respond(ctx, (lang) => common.disconnect(ctx.currentUser, lang));
+        common.respond(ctx, (lang) => {
+          jobs.revoke(ctx);
+          return common.disconnect(ctx.currentUser, lang);
+        });
       }
     },
     {

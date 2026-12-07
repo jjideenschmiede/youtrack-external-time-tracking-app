@@ -186,6 +186,24 @@ function renewedCredentials(user, provider, job, response, credentials, pendingC
   return provider.fail(response || {code: 0, response: null});
 }
 
+function revoke(ctx) {
+  const user = ctx.currentUser;
+  const account = common.readAccount(user);
+  const credentials = savedCredentials(user);
+  if (!account || !account.provider.oauth || !credentials || !credentials.refreshToken) {
+    return;
+  }
+  try {
+    const request = account.provider.oauth.revokeRequest(credentials);
+    ctx.store('jobId', '');
+    ctx.store('renewing', '');
+    account.provider.connection(credentials, 'en', request)
+      .postAsync(request.path, [], common.requestPayload(request), HANDLER);
+  } catch (e) {
+    console.warn('external-time-tracking: revoking the authorization failed: ' + (e && e.message));
+  }
+}
+
 function start(ctx, lang, kind, params) {
   const user = ctx.currentUser;
   if (user.extensionProperties.timeTrackingJobs) {
@@ -368,6 +386,7 @@ function jobState(ctx, id) {
 }
 
 exports.start = start;
+exports.revoke = revoke;
 exports.jobState = jobState;
 exports.asyncFunctions = {
   onProviderResponse: onProviderResponse
