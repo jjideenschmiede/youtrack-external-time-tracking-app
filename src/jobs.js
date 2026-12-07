@@ -146,38 +146,36 @@ function rejectionReason(response) {
   return typeof error === 'string' ? error : [error.type, error.message, hint].filter(Boolean).join(': ');
 }
 
-function keepOrphanedRenewal(ctx, user) {
+function storeRenewal(ctx, user) {
   const renewing = ctx.load('renewing');
   if (!renewing) {
     return;
   }
   common.markRenewal(user, false);
   const response = ctx.response;
+  const body = response && response.isSuccess ? common.parseJson(response.response, null) : null;
   const saved = savedCredentials(user);
   const account = common.readAccount(user);
-  if (!response || !response.isSuccess || !account || !account.provider.oauth || !saved ||
+  if (!body || !body.access_token || !account || !account.provider.oauth || !saved ||
     String(saved.expiresAt) !== renewing) {
     return;
   }
-  const body = common.parseJson(response.response, null);
-  if (body && body.access_token) {
-    user.extensionProperties.timeTrackingCredentials = JSON.stringify(
-      account.provider.oauth.parseToken(body, saved.clientId, saved)
-    );
-  }
+  user.extensionProperties.timeTrackingCredentials = JSON.stringify(
+    account.provider.oauth.parseToken(body, saved.clientId, saved)
+  );
 }
 
 function renewedCredentials(user, provider, job, response, credentials, pendingCredentials) {
-  if (response && response.isSuccess) {
-    const renewed = provider.oauth.parseToken(JSON.parse(response.response || '{}'), credentials.clientId, credentials);
-    if (!pendingCredentials) {
-      user.extensionProperties.timeTrackingCredentials = JSON.stringify(renewed);
-    }
-    return renewed;
+  const succeeded = !!response && response.isSuccess;
+  if (pendingCredentials && succeeded) {
+    return provider.oauth.parseToken(JSON.parse(response.response || '{}'), credentials.clientId, credentials);
   }
   const saved = pendingCredentials ? null : savedCredentials(user);
   if (saved && saved.accessToken && saved.expiresAt !== job.renewing && isFresh(saved)) {
     return saved;
+  }
+  if (succeeded) {
+    return i18n.fail('providerNoToken', {provider: provider.name});
   }
   if (response && REFRESH_REJECTED.indexOf(response.code) !== -1) {
     console.warn('external-time-tracking: token renewal rejected with ' + response.code + ' ' + rejectionReason(response));
@@ -293,8 +291,8 @@ function onProviderResponse(ctx) {
   const user = ctx.currentUser;
   const id = ctx.load('jobId');
   const job = readJob(user, id);
+  storeRenewal(ctx, user);
   if (!job || job.status !== 'pending') {
-    keepOrphanedRenewal(ctx, user);
     return;
   }
   const stored = ctx.load('credentials');
@@ -307,9 +305,6 @@ function onProviderResponse(ctx) {
     if (job.resume) {
       const resume = job.resume;
       job.resume = null;
-      if (!pendingCredentials) {
-        common.markRenewal(user, false);
-      }
       const renewed = renewedCredentials(user, provider, job, response, credentials, pendingCredentials);
       dispatch(ctx, job, resume, renewed, pendingCredentials);
       writeJob(user, job);
