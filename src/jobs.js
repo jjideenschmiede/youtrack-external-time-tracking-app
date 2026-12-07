@@ -86,12 +86,13 @@ function savedCredentials(user) {
   return common.parseJson(user.extensionProperties.timeTrackingCredentials, null);
 }
 
-function dispatch(ctx, job, request, credentials, pendingCredentials) {
+function dispatch(ctx, job, request, credentials, pendingCredentials, renewing) {
   const provider = providers.find(job.provider);
   const connection = provider.connection(credentials, job.lang, request);
   const query = provider.pageQuery(request);
   job.request = request;
   ctx.store('jobId', job.id);
+  ctx.store('renewing', renewing && !pendingCredentials ? String(credentials.expiresAt) : '');
   if (pendingCredentials) {
     ctx.store('credentials', JSON.stringify(credentials));
   }
@@ -115,9 +116,16 @@ function canRefresh(provider, request, credentials) {
 }
 
 function refresh(ctx, job, request, credentials, pendingCredentials) {
+  if (!pendingCredentials) {
+    if (common.renewalRunning(ctx.currentUser)) {
+      job.waiting = request;
+      return;
+    }
+    common.markRenewal(ctx.currentUser, true);
+  }
   job.resume = request;
   job.renewing = credentials.expiresAt;
-  dispatch(ctx, job, providers.find(job.provider).oauth.refreshRequest(credentials), credentials, pendingCredentials);
+  dispatch(ctx, job, providers.find(job.provider).oauth.refreshRequest(credentials), credentials, pendingCredentials, true);
 }
 
 function send(ctx, job, request, credentials, pendingCredentials) {
@@ -128,22 +136,80 @@ function send(ctx, job, request, credentials, pendingCredentials) {
   dispatch(ctx, job, request, credentials, pendingCredentials);
 }
 
+function rejectionReason(response) {
+  const body = common.parseJson(response.response, null);
+  const error = body && body.error;
+  if (!error) {
+    return '';
+  }
+  const hint = error.details && error.details.oauth_hint;
+  return typeof error === 'string' ? error : [error.type, error.message, hint].filter(Boolean).join(': ');
+}
+
+function storeRenewal(ctx, user) {
+  const renewing = ctx.load('renewing');
+  if (!renewing) {
+    return;
+  }
+  common.markRenewal(user, false);
+  const response = ctx.response;
+  const body = response && response.isSuccess ? common.parseJson(response.response, null) : null;
+  const saved = savedCredentials(user);
+  const account = common.readAccount(user);
+  if (!body || !body.access_token || !account || !account.provider.oauth || !saved ||
+    String(saved.expiresAt) !== renewing) {
+    return;
+  }
+  user.extensionProperties.timeTrackingCredentials = JSON.stringify(
+    account.provider.oauth.parseToken(body, saved.clientId, saved)
+  );
+}
+
 function renewedCredentials(user, provider, job, response, credentials, pendingCredentials) {
-  if (response && response.isSuccess) {
-    const renewed = provider.oauth.parseToken(JSON.parse(response.response || '{}'), credentials.clientId, credentials);
-    if (!pendingCredentials) {
-      user.extensionProperties.timeTrackingCredentials = JSON.stringify(renewed);
-    }
-    return renewed;
+  const succeeded = !!response && response.isSuccess;
+  if (pendingCredentials && succeeded) {
+    return provider.oauth.parseToken(JSON.parse(response.response || '{}'), credentials.clientId, credentials);
   }
   const saved = pendingCredentials ? null : savedCredentials(user);
   if (saved && saved.accessToken && saved.expiresAt !== job.renewing && isFresh(saved)) {
     return saved;
   }
+  if (succeeded) {
+    return i18n.fail('providerNoToken', {provider: provider.name});
+  }
   if (response && REFRESH_REJECTED.indexOf(response.code) !== -1) {
+    console.warn('external-time-tracking: token renewal rejected with ' + response.code + ' ' + rejectionReason(response));
     return i18n.fail('providerAuthorizationExpired', {provider: provider.name});
   }
   return provider.fail(response || {code: 0, response: null});
+}
+
+function revokeCredentials(ctx, provider, credentials) {
+  if (!provider || !provider.oauth || !credentials || !credentials.refreshToken) {
+    return;
+  }
+  try {
+    const request = provider.oauth.revokeRequest(credentials);
+    ctx.store('jobId', '');
+    ctx.store('renewing', '');
+    provider.connection(credentials, 'en', request)
+      .postAsync(request.path, [], common.requestPayload(request), HANDLER);
+  } catch (e) {
+    console.warn('external-time-tracking: revoking the authorization failed: ' + (e && e.message));
+  }
+}
+
+function revoke(ctx) {
+  const account = common.readAccount(ctx.currentUser);
+  revokeCredentials(ctx, account ? account.provider : null, savedCredentials(ctx.currentUser));
+}
+
+function revokeReplaced(ctx, user, previous) {
+  const saved = savedCredentials(user);
+  if (previous.credentials && previous.credentials.refreshToken &&
+    (!saved || saved.refreshToken !== previous.credentials.refreshToken)) {
+    revokeCredentials(ctx, previous.account ? previous.account.provider : null, previous.credentials);
+  }
 }
 
 function start(ctx, lang, kind, params) {
@@ -214,12 +280,28 @@ function finish(job, result) {
   job.state = {};
   job.buffer = [];
   job.request = null;
+  job.waiting = null;
+}
+
+function fail(job, e) {
+  const message = i18n.errorMessage(job.lang, e);
+  console.warn('external-time-tracking: ' + job.kind + ' failed: ' + message);
+  job.status = 'error';
+  job.finished = Date.now();
+  job.error = message;
+  job.params = {};
+  job.state = {};
+  job.buffer = [];
+  job.request = null;
+  job.resume = null;
+  job.waiting = null;
 }
 
 function onProviderResponse(ctx) {
   const user = ctx.currentUser;
   const id = ctx.load('jobId');
   const job = readJob(user, id);
+  storeRenewal(ctx, user);
   if (!job || job.status !== 'pending') {
     return;
   }
@@ -249,6 +331,8 @@ function onProviderResponse(ctx) {
       body = readBody(response);
     } else if (!request.optional) {
       if (response && response.code === 401 && credentials && credentials.accessToken) {
+        console.warn('external-time-tracking: access token rejected with 401 ' + rejectionReason(response) +
+          (credentials.refreshToken ? '' : ' (no refresh token saved)'));
         i18n.fail('providerAuthorizationExpired', {provider: provider.name});
       }
       provider.fail(response || {code: 0, response: null});
@@ -265,6 +349,7 @@ function onProviderResponse(ctx) {
       data = job.buffer;
       job.buffer = [];
     }
+    const previous = {account: common.readAccount(user), credentials: savedCredentials(user)};
     const step = tasks[job.kind].next(job, environment(ctx, credentials, job), request, data);
     if (step.request) {
       send(ctx, job, step.request, step.credentials || credentials, pendingCredentials || !!step.credentials);
@@ -273,26 +358,33 @@ function onProviderResponse(ctx) {
       if (job.cacheKey) {
         common.writeCache(user, job.cacheKey, step.result);
       }
+      revokeReplaced(ctx, user, previous);
     }
   } catch (e) {
-    const message = i18n.errorMessage(job.lang, e);
-    console.warn('external-time-tracking: ' + job.kind + ' failed: ' + message);
-    job.status = 'error';
-    job.finished = Date.now();
-    job.error = message;
-    job.params = {};
-    job.state = {};
-    job.buffer = [];
-    job.request = null;
-    job.resume = null;
+    fail(job, e);
   }
   writeJob(user, job);
 }
 
-function jobState(user, id) {
+function resumeWaiting(ctx, user, job) {
+  const request = job.waiting;
+  job.waiting = null;
+  try {
+    send(ctx, job, request, savedCredentials(user), false);
+  } catch (e) {
+    fail(job, e);
+  }
+  writeJob(user, job);
+}
+
+function jobState(ctx, id) {
+  const user = ctx.currentUser;
   const job = readJob(user, id);
   if (!job) {
     return {status: 'lost'};
+  }
+  if (job.status === 'pending' && job.waiting && !common.renewalRunning(user)) {
+    resumeWaiting(ctx, user, job);
   }
   if (job.status === 'error') {
     i18n.failRaw(job.error);
@@ -301,6 +393,7 @@ function jobState(user, id) {
 }
 
 exports.start = start;
+exports.revoke = revoke;
 exports.jobState = jobState;
 exports.asyncFunctions = {
   onProviderResponse: onProviderResponse

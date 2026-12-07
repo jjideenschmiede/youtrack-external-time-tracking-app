@@ -42,15 +42,18 @@ exports.httpHandler = {
       method: 'POST',
       path: 'disconnect',
       handle: (ctx) => {
-        common.respond(ctx, (lang) => common.disconnect(ctx.currentUser, lang));
+        common.respond(ctx, (lang) => {
+          jobs.revoke(ctx);
+          return common.disconnect(ctx.currentUser, lang);
+        });
       }
     },
     {
       scope: 'global',
-      method: 'GET',
+      method: 'POST',
       path: 'job',
       handle: (ctx) => {
-        common.respond(ctx, () => jobs.jobState(ctx.currentUser, ctx.request.getParameter('id')));
+        common.respond(ctx, () => jobs.jobState(ctx, ctx.request.getParameter('id')));
       }
     }
   ],

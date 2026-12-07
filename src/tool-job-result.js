@@ -85,10 +85,11 @@ exports.aiTool = {
     openWorldHint: false
   },
   execute: (ctx) => assistant.run(ctx, () => {
-    const state = jobs.jobState(ctx.currentUser, String((ctx.arguments || {}).jobId || ''));
+    const state = jobs.jobState(assistant.jobContext(ctx), String((ctx.arguments || {}).jobId || ''));
     if (state.status === 'lost') {
       i18n.fail('jobNotFound');
     }
     return state.status === 'done' ? {status: 'done', result: describe(state.result)} : {status: 'pending'};
-  })
+  }),
+  asyncFunctions: jobs.asyncFunctions
 };

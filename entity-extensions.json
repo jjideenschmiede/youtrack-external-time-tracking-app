@@ -12,6 +12,9 @@
         "timeTrackingOAuthClient": {
           "type": "string"
         },
+        "timeTrackingRenewal": {
+          "type": "string"
+        },
         "timeTrackingPreferences": {
           "type": "string"
         },

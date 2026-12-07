@@ -114,6 +114,18 @@ const clockodoOAuth = {
     client_id: credentials.clientId
   }),
 
+  revokeRequest: (credentials) => ({
+    method: 'POST',
+    path: '/revoke',
+    query: [],
+    oauth: true,
+    form: {
+      token: credentials.refreshToken,
+      token_type_hint: 'refresh_token',
+      client_id: credentials.clientId
+    }
+  }),
+
   parseToken: (body, clientId, previous) => {
     if (!body || !body.access_token) {
       i18n.fail('providerNoToken', {provider: CLOCKODO});

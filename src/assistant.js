@@ -131,6 +131,7 @@ exports.parseDuration = parseDuration;
 exports.readPeriod = readPeriod;
 exports.requireIssue = requireIssue;
 exports.requireProject = requireProject;
+exports.jobContext = jobContext;
 exports.startJob = startJob;
 exports.run = run;
 exports.language = language;
