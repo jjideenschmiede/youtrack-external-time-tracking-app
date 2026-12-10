@@ -12,6 +12,7 @@ import {createApi} from '../common/api';
 import {AccountForm} from '../common/account-form';
 import {EntryForm} from '../common/entry-form';
 import {TimeDialog} from '../common/time-dialog';
+import {AiBadge} from '../common/ai-badge';
 import {formatDuration, formatShortDate} from '../common/duration';
 import {loadIssueContext, type IssueContext} from '../common/issue-context';
 import {canEdit} from '../common/editable';
@@ -371,7 +372,9 @@ const AppComponent: React.FunctionComponent = () => {
             >
               <span className="ett-duration panel-entry-duration">{formatDuration(entry.durationSeconds)}</span>
               <span className="ett-ellipsis">{entry.mine ? t('me') : entry.userName}</span>
-              <span className="ett-muted ett-small panel-entry-date">{formatShortDate(new Date(entry.start))}</span>
+              {entry.assisted
+                ? <AiBadge detail={formatShortDate(new Date(entry.start))}/>
+                : <span className="ett-muted ett-small panel-entry-date">{formatShortDate(new Date(entry.start))}</span>}
               <span className="panel-entry-edit">
                 {entry.mine && !entry.deleted && canEdit(entry.start, account) && (
                   <Button

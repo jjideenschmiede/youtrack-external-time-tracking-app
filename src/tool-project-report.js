@@ -78,7 +78,8 @@ exports.aiTool = {
         project: entry.refs.project ? entry.refs.project.name : null,
         service: entry.refs.service ? entry.refs.service.name : null,
         description: entry.text,
-        time: assistant.duration(entry.durationSeconds)
+        time: assistant.duration(entry.durationSeconds),
+        aiAssisted: entry.assisted === true
       }));
     }
     if (data.needsRefs) {

@@ -152,6 +152,12 @@ body {
   background-color: var(--ring-purple-container-light-color);
 }
 
+.ett-chip--ai {
+  flex: none;
+  color: var(--ring-purple-text-color);
+  background-color: var(--ring-purple-container-light-color);
+}
+
 .ett-chip--requested {
   border: 1px dashed var(--ring-borders-color);
   background-color: transparent;

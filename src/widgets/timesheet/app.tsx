@@ -12,6 +12,7 @@ import pencilIcon from '@jetbrains/icons/pencil';
 import stopIcon from '@jetbrains/icons/stop';
 import {Elapsed} from '../common/elapsed';
 import {createApi} from '../common/api';
+import {AiBadge} from '../common/ai-badge';
 import {AccountForm} from '../common/account-form';
 import {EntryForm} from '../common/entry-form';
 import {TimeDialog} from '../common/time-dialog';
@@ -98,6 +99,7 @@ const EntryRow: React.FC<{
             </Link>
           ))}
           <span className="ett-ellipsis">{description || (entry.issues[0]?.summary ?? '—')}</span>
+          {entry.assisted && <AiBadge/>}
         </div>
         <div className="entry-refs ett-muted ett-small ett-ellipsis">
           {refLine(entry)}

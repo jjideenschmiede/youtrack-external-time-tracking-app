@@ -36,7 +36,8 @@ exports.aiTool = {
         date: entry.start,
         user: entry.mine ? 'me' : entry.userName,
         description: entry.text,
-        time: assistant.duration(entry.durationSeconds)
+        time: assistant.duration(entry.durationSeconds),
+        aiAssisted: entry.assisted === true
       })),
       clockRunning: !!summary.clock && summary.clock.issueId === issue.id
     };

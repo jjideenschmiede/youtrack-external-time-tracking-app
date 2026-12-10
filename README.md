@@ -40,6 +40,7 @@ The App lets every user connect their own account of an external time tracking s
 - Automatic preselection of customer, project and service based on YouTrack issue fields, and of the customer based on the customer groups of helpdesk tickets
 - Remembers the last selected values per project
 - MCP tools for AI assistants: ask for project reports and the time on an issue, load your own entries, log time and start or stop the clock
+- Entries logged by an AI assistant are marked as `ai-assisted` in the issue panel, the weekly timesheet and the project report
 - User interface in English and German, based on the user's YouTrack language
 
 ## Requirements
@@ -106,6 +107,8 @@ The app provides tools for AI assistants that are connected to YouTrack via the 
 | `time_tracking_job_result` | Returns the result of the tools above that call the time tracking system. |
 
 Every tool runs with the permissions of the connected user, who needs `Create Work Items` for the issue tools and a connected account for the tools that call the time tracking system. These tools answer with a job ID right away, and the assistant gets the result with `time_tracking_job_result`. Customer, project and service default to the last selection of the user in the issue project; the assistant can pass other names.
+
+Entries that an assistant logs with `time_tracking_log_time` or `time_tracking_start_clock` are marked as `ai-assisted` in the issue panel, in the timesheet and in the project report, and the tools return this as `aiAssisted`.
 
 ### Connecting an AI assistant
 

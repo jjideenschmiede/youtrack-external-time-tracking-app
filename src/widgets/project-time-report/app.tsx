@@ -8,6 +8,7 @@ import chevronLeftIcon from '@jetbrains/icons/chevron-left';
 import chevronRightIcon from '@jetbrains/icons/chevron-right';
 import downloadIcon from '@jetbrains/icons/download';
 import {createApi} from '../common/api';
+import {AiBadge} from '../common/ai-badge';
 import {addDays, dateKey, formatDuration, formatShortDate, isoWeek, startOfDay, startOfWeek} from '../common/duration';
 import type {ProjectReportEntry} from '../common/types';
 import {lang, locale, t} from '../common/i18n';
@@ -152,6 +153,7 @@ const EntryRow: React.FC<{entry: ProjectReportEntry}> = ({entry}) => {
             {entry.issue.id}
           </Link>
           <span className="ett-ellipsis">{entry.text || entry.issue.summary}</span>
+          {entry.assisted && <AiBadge/>}
         </div>
         <div className="ett-muted ett-small ett-ellipsis">
           {[entry.mine ? t('me') : entry.userName, refs].filter(Boolean).join(' · ')}
