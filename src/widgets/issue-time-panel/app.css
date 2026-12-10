@@ -57,9 +57,11 @@
   line-height: var(--ring-line-height);
 }
 
-.panel-entry-badge {
-  grid-column: 2 / -1;
-  justify-self: start;
+.panel-entry-user {
+  display: flex;
+  align-items: baseline;
+  gap: calc(var(--ring-unit) / 2);
+  min-width: 0;
 }
 
 .panel-entry-date {
