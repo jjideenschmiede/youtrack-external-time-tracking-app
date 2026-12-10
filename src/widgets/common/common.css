@@ -158,13 +158,6 @@ body {
   background-color: var(--ring-purple-container-light-color);
 }
 
-.ett-ai-mark {
-  display: inline-flex;
-  flex: none;
-  align-self: center;
-  color: var(--ring-purple-text-color);
-}
-
 .ett-chip--requested {
   border: 1px dashed var(--ring-borders-color);
   background-color: transparent;

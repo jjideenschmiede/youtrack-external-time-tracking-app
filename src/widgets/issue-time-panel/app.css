@@ -57,11 +57,10 @@
   line-height: var(--ring-line-height);
 }
 
-.panel-entry-user {
-  display: flex;
-  align-items: baseline;
-  gap: calc(var(--ring-unit) / 2);
-  min-width: 0;
+.panel-entry .ett-chip--ai {
+  height: 16px;
+  padding: 0 calc(var(--ring-unit) * 0.75);
+  line-height: 16px;
 }
 
 .panel-entry-date {
