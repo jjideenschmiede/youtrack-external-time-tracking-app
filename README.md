@@ -40,6 +40,7 @@ The App lets every user connect their own account of an external time tracking s
 - Automatic preselection of customer, project and service based on YouTrack issue fields, and of the customer based on the customer groups of helpdesk tickets
 - Remembers the last selected values per project
 - MCP tools for AI assistants: ask for project reports and the time on an issue, load your own entries, log time and start or stop the clock
+- Entries logged by an AI assistant are marked as `ai-assisted` in the issue panel, the weekly timesheet and the project report
 - User interface in English and German, based on the user's YouTrack language
 
 ## Requirements
