@@ -371,10 +371,7 @@ const AppComponent: React.FunctionComponent = () => {
               title={entry.text}
             >
               <span className="ett-duration panel-entry-duration">{formatDuration(entry.durationSeconds)}</span>
-              <span className="panel-entry-user">
-                <span className="ett-ellipsis">{entry.mine ? t('me') : entry.userName}</span>
-                {entry.assisted && <AiBadge/>}
-              </span>
+              <span className="ett-ellipsis">{entry.mine ? t('me') : entry.userName}</span>
               <span className="ett-muted ett-small panel-entry-date">{formatShortDate(new Date(entry.start))}</span>
               <span className="panel-entry-edit">
                 {entry.mine && !entry.deleted && canEdit(entry.start, account) && (
@@ -388,6 +385,7 @@ const AppComponent: React.FunctionComponent = () => {
                   />
                 )}
               </span>
+              {entry.assisted && <span className="panel-entry-badge"><AiBadge/></span>}
               {entry.deleted && (
                 <span className="panel-entry-note">
                   {t('deletedIn', {provider: account?.providerName ?? entry.provider})}

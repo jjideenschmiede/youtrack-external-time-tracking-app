@@ -283,6 +283,20 @@ function patchStoredEntry(issue, user, entry, refs) {
   return entries;
 }
 
+function markAssisted(entries, providerId) {
+  const stored = {};
+  entries.forEach((entry) => {
+    entry.assisted = (entry.issues || []).some((ref) => {
+      if (!(ref.id in stored)) {
+        const issue = findIssue(ref.id);
+        stored[ref.id] = issue ? common.readIssueEntries(issue) : [];
+      }
+      return stored[ref.id].some((item) => item.id === entry.id && item.provider === providerId && item.assisted === true);
+    });
+  });
+  return entries;
+}
+
 exports.entries = {
   start: (job, env) => {
     const session = common.openSession(env.user, job.lang);
@@ -301,7 +315,7 @@ exports.entries = {
       return send(provider.entriesRequest(common.readAccount(env.user).account, job.state.range, true, false));
     }
     return done({
-      entries: common.linkIssues(provider.parseEntries(data), env.user),
+      entries: markAssisted(common.linkIssues(provider.parseEntries(data), env.user), provider.id),
       account: common.publicAccount(env.user, job.lang)
     });
   }

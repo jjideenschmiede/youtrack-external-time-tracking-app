@@ -131,6 +131,7 @@ export interface TimeEntry {
   billable: boolean | null;
   refs: Record<string, NamedRef | null>;
   issues: IssueRef[];
+  assisted?: boolean;
 }
 
 export interface IssueEntry {

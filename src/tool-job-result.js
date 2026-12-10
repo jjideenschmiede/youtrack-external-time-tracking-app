@@ -17,6 +17,9 @@ function describeEntry(entry) {
     issues: (entry.issues || []).map((issue) => issue.id),
     time: assistant.duration(entry.durationSeconds || 0)
   };
+  if (entry.assisted) {
+    output.aiAssisted = true;
+  }
   if (entry.userLogin) {
     output.user = entry.mine ? 'me' : entry.userName || entry.userLogin;
   }
