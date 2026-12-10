@@ -57,6 +57,13 @@
   line-height: var(--ring-line-height);
 }
 
+.panel-entry-user {
+  display: flex;
+  align-items: center;
+  gap: var(--ring-unit);
+  min-width: 0;
+}
+
 .panel-entry-date {
   white-space: nowrap;
 }

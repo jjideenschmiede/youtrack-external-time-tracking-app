@@ -145,6 +145,7 @@ export interface IssueEntry {
   deleted: boolean;
   billable?: boolean | null;
   refs?: Record<string, NamedRef | null>;
+  assisted?: boolean;
 }
 
 export interface RunningClock {
@@ -207,6 +208,7 @@ export interface ProjectReportEntry {
   userName: string;
   mine: boolean;
   refs: Record<string, NamedRef | null>;
+  assisted?: boolean;
   issue: IssueRef;
 }
 

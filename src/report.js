@@ -94,6 +94,7 @@ function collect(project, user, range, settings) {
         userName: entry.userName,
         mine: entry.userLogin === user.login,
         refs: entry.refs || {},
+        assisted: entry.assisted === true,
         issue: ref
       });
     });

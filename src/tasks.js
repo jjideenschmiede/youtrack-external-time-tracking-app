@@ -434,7 +434,7 @@ exports.create = {
       return done({entry: entry});
     }
     const entries = common.readIssueEntries(env.issue);
-    entries.push({
+    entries.push(Object.assign({
       id: entry.id,
       provider: provider.id,
       start: entry.start,
@@ -444,7 +444,7 @@ exports.create = {
       refs: refs,
       userLogin: env.user.login,
       userName: env.user.visibleName
-    });
+    }, job.assisted ? {assisted: true} : {}));
     common.writeIssueEntries(env.issue, entries);
     common.indexIssue(env.issue);
     return done(common.issueSummary(env.user, job.lang, entries, common.issueEstimate(env.issue, env.user, env.settings)));
@@ -591,7 +591,7 @@ function attachStopped(user, provider, stopped, clock) {
     patchStoredEntry(issue, user, stopped, clock.refs);
     return issue;
   }
-  entries.push({
+  entries.push(Object.assign({
     id: stopped.id,
     provider: provider.id,
     start: stopped.start,
@@ -601,7 +601,7 @@ function attachStopped(user, provider, stopped, clock) {
     refs: clock.refs,
     userLogin: user.login,
     userName: user.visibleName
-  });
+  }, clock.assisted ? {assisted: true} : {}));
   common.writeIssueEntries(issue, entries);
   common.indexIssue(issue);
   return issue;
@@ -654,7 +654,7 @@ exports.clockStart = {
     const clock = provider.parseClock(body);
     const projectKey = env.issue ? env.issue.project.key : null;
     const refs = common.rememberCreated(env.user, projectKey, job.state.input, job.state.labels);
-    const next = clock.running ? {
+    const next = clock.running ? Object.assign({
       id: clock.running.id,
       provider: provider.id,
       start: clock.running.start,
@@ -663,7 +663,7 @@ exports.clockStart = {
       billable: job.state.input.billable,
       refs: refs,
       rounding: readRounding(env.settings)
-    } : null;
+    }, job.assisted ? {assisted: true} : {}) : null;
     const round = roundingRequest(provider, clock.stopped, previous);
     if (round) {
       job.state = {next: next};
@@ -738,6 +738,7 @@ function advanceRefs(job, env) {
   });
   job.params = {body: body};
   job.kind = state.then;
+  job.assisted = true;
   return target.start(job, env);
 }
 
