@@ -12,7 +12,7 @@ const REUSABLE_SLOTS = 8;
 const MAX_PAGES = 8;
 const REFRESH_MARGIN = 60 * 1000;
 const REFRESH_REJECTED = [400, 401];
-const HINT_REUSE_AFTER = 5 * 1000;
+const HINT_REUSE_AFTER = 1000;
 const UNREAD_REUSE_AFTER = 60 * 1000;
 
 function slotName(index) {
@@ -107,7 +107,7 @@ function pickSlot(user, hint) {
     if (wanted === null) {
       return free[Math.floor(Math.random() * free.length)];
     }
-    return free.sort((a, b) => (a - wanted + SLOTS) % SLOTS - (b - wanted + SLOTS) % SLOTS)[0];
+    return free[wanted % free.length];
   }
   const taken = finished.length > 0 ? finished : pending;
   const oldest = taken.sort((a, b) => a.expires - b.expires).slice(0, REUSABLE_SLOTS);
