@@ -1,5 +1,5 @@
 import type {HostAPI} from '../../../@types/globals';
-import {dropCached, readCached, writeCached} from './cache';
+import {dropCached, readCached, readShared, writeCached} from './cache';
 import {lang, t} from './i18n';
 import type {AbsenceBalance, AbsenceInput, Account, AccountStatus, Calendar, EntryForm, EntryInput, IssueSummary, OAuthAuthorization, OAuthGrant, Option, ProjectReport, RunningClock, TimeEntry} from './types';
 
@@ -25,7 +25,10 @@ const POLL_TIMEOUT = 45000;
 const LOST_RETRIES = 2;
 const SLOTS = 16;
 const SESSION_KEY = 'session';
-const SESSION_LOCK = 'ett-session';
+const SESSION_CLAIM = 'session-claim';
+const CLAIM_WAIT = 15000;
+const CLAIM_POLL = 150;
+const CLAIM_MAX_AGE = 20000;
 const SESSION_SLACK = 30000;
 const SESSION_UNBOUND = 3600000;
 const SESSION_DISCONNECTED = 60000;
@@ -50,6 +53,7 @@ class JobLostError extends Error {}
 let slotCursor = Math.floor(Math.random() * SLOTS);
 let sessionUntil = 0;
 let pendingSession: Promise<void> | null = null;
+const claimId = Math.random().toString(36).slice(2);
 
 function wait(ms: number): Promise<void> {
   return new Promise(resolve => window.setTimeout(resolve, ms));
@@ -126,15 +130,36 @@ function rememberSession(state: SessionState): void {
 function forgetSession(): void {
   sessionUntil = 0;
   dropCached(SESSION_KEY);
+  dropCached(SESSION_CLAIM);
 }
 
-async function withSessionLock(run: () => Promise<void>): Promise<void> {
-  const locks = typeof navigator !== 'undefined' ? navigator.locks : undefined;
-  if (!locks || typeof locks.request !== 'function') {
-    await run();
+async function sharedSessionValid(): Promise<boolean> {
+  await readShared<number>(SESSION_KEY);
+  return sessionValid();
+}
+
+async function claimedElsewhere(): Promise<boolean> {
+  const claim = await readShared<{id: string; at: number}>(SESSION_CLAIM);
+  return !!claim && claim.id !== claimId && Date.now() - claim.at < CLAIM_MAX_AGE;
+}
+
+async function renewSession(host: HostAPI): Promise<void> {
+  const started = Date.now();
+  while (await claimedElsewhere() && Date.now() - started < CLAIM_WAIT) {
+    await wait(CLAIM_POLL);
+    if (await sharedSessionValid()) {
+      return;
+    }
+  }
+  if (await sharedSessionValid()) {
     return;
   }
-  await locks.request(SESSION_LOCK, run);
+  writeCached(SESSION_CLAIM, {id: claimId, at: Date.now()});
+  try {
+    rememberSession(await runJob<SessionState>(host, 'account/session', {}, LOST_RETRIES));
+  } finally {
+    dropCached(SESSION_CLAIM);
+  }
 }
 
 function ensureSession(host: HostAPI): Promise<void> {
@@ -142,12 +167,7 @@ function ensureSession(host: HostAPI): Promise<void> {
     return Promise.resolve();
   }
   if (!pendingSession) {
-    pendingSession = withSessionLock(async () => {
-      if (sessionValid()) {
-        return;
-      }
-      rememberSession(await runJob<SessionState>(host, 'account/session', {}, LOST_RETRIES));
-    }).finally(() => {
+    pendingSession = renewSession(host).finally(() => {
       pendingSession = null;
     });
   }
@@ -182,6 +202,9 @@ function reconnected(result: Promise<AccountStatus>): Promise<AccountStatus> {
 
 export function createApi(host: HostAPI) {
   return {
+    warm: () => {
+      ensureSession(host).catch(() => undefined);
+    },
     getAccount: () => keep(cacheKeys.status, request<AccountStatus>(host, 'account/status')),
     connect: (provider: string, credentials: Record<string, string>) =>
       reconnected(job<AccountStatus>(host, 'account/connect', {body: {provider, credentials}}, false, false)),

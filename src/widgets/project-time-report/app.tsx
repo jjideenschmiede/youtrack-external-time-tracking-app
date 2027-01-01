@@ -14,8 +14,9 @@ import {addDays, dateKey, formatDuration, formatShortDate, isoWeek, startOfDay, 
 import type {ProjectReport, ProjectReportEntry} from '../common/types';
 import {lang, locale, t} from '../common/i18n';
 import type {MessageKey} from '../common/i18n';
+import {registerHost} from '../common/host';
 
-const host = await YTApp.register();
+const host = await registerHost();
 
 const DAYS_PER_WEEK = 7;
 const ENTRY_LIMIT = 25;

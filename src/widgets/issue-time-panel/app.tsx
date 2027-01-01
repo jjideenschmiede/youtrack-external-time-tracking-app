@@ -16,6 +16,7 @@ import {loadIssueContext, type IssueContext} from '../common/issue-context';
 import {canEdit} from '../common/editable';
 import type {AccountStatus, EntryForm as EntryFormSchema, EntryInput, IssueEntry, IssueSummary} from '../common/types';
 import {t} from '../common/i18n';
+import {registerHost} from '../common/host';
 
 const loadEntryForm = () => import('../common/entry-form');
 const loadAccountForm = () => import('../common/account-form');
@@ -24,7 +25,7 @@ const EntryForm = lazy(() => loadEntryForm().then(module => ({default: module.En
 const AccountForm = lazy(() => loadAccountForm().then(module => ({default: module.AccountForm})));
 const TimeDialog = lazy(() => loadTimeDialog().then(module => ({default: module.TimeDialog})));
 
-const host = await YTApp.register();
+const host = await registerHost();
 
 const VISIBLE_ENTRIES = 3;
 const REFRESH_INTERVAL = 10 * 60 * 1000;
@@ -159,8 +160,9 @@ const AppComponent: React.FunctionComponent = () => {
   }, [api]);
 
   useEffect(() => {
+    api.warm();
     load();
-  }, [load]);
+  }, [api, load]);
 
   const warmForm = useCallback(() => {
     loadEntryForm().catch(() => undefined);

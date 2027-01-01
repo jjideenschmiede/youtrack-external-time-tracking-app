@@ -35,8 +35,9 @@ import {absenceLabel} from '../common/calendar';
 import {AbsenceForm} from './absence-form';
 import type {AbsenceBalance, AbsenceDay, AbsenceInput, AccountStatus, Calendar, EntryForm as EntryFormSchema, EntryInput, TimeEntry} from '../common/types';
 import {t} from '../common/i18n';
+import {registerHost} from '../common/host';
 
-const host = await YTApp.register();
+const host = await registerHost();
 
 const DAYS_PER_WEEK = 7;
 const WORKDAYS = 5;
@@ -147,6 +148,7 @@ const AppComponent: React.FunctionComponent = () => {
   const [balances, setBalances] = useState<Record<number, AbsenceBalance>>({});
 
   useEffect(() => {
+    api.warm();
     api.getAccount()
       .then(setStatus)
       .catch(e => setError(e instanceof Error ? e.message : t('statusLoadFailed')));

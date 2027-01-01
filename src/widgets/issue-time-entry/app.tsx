@@ -8,8 +8,9 @@ import {formatDuration} from '../common/duration';
 import {loadIssueContext, type IssueContext} from '../common/issue-context';
 import type {AccountStatus, EntryInput} from '../common/types';
 import {t} from '../common/i18n';
+import {registerHost} from '../common/host';
 
-const host = await YTApp.register();
+const host = await registerHost();
 
 const AppComponent: React.FunctionComponent = () => {
   const api = useMemo(() => createApi(host), []);
@@ -19,6 +20,7 @@ const AppComponent: React.FunctionComponent = () => {
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
+    api.warm();
     Promise.all([api.getAccount(), loadIssueContext(host)])
       .then(([account, context]) => {
         setStatus(account);

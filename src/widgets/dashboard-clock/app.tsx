@@ -11,12 +11,13 @@ import {readCached} from '../common/cache';
 import {formatTime} from '../common/duration';
 import type {AccountStatus, RunningClock} from '../common/types';
 import {t} from '../common/i18n';
+import {registerHost} from '../common/host';
 
 const REFRESH_MS = 60000;
 
 let refresh: () => void = () => undefined;
 
-const host = await YTApp.register({onRefresh: () => refresh()});
+const host = await registerHost({onRefresh: () => refresh()});
 
 function meta(clock: RunningClock): string {
   const refs = clock.refs ?? {};
@@ -53,6 +54,7 @@ const AppComponent: React.FunctionComponent = () => {
   }, [api]);
 
   useEffect(() => {
+    api.warm();
     refresh = load;
     load();
     const timer = window.setInterval(() => {
@@ -64,7 +66,7 @@ const AppComponent: React.FunctionComponent = () => {
       refresh = () => undefined;
       window.clearInterval(timer);
     };
-  }, [load]);
+  }, [api, load]);
 
   const stopClock = useCallback(async (running: RunningClock) => {
     setStopping(true);
