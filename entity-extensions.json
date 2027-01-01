@@ -15,6 +15,9 @@
         "timeTrackingRenewal": {
           "type": "string"
         },
+        "timeTrackingKeepAlive": {
+          "type": "boolean"
+        },
         "timeTrackingPreferences": {
           "type": "string"
         },

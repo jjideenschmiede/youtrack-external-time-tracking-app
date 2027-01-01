@@ -6,7 +6,8 @@ import Checkbox from '@jetbrains/ring-ui-built/components/checkbox/checkbox';
 import DatePicker from '@jetbrains/ring-ui-built/components/date-picker/date-picker';
 import Banner from '@jetbrains/ring-ui-built/components/banner/banner';
 import LoaderInline from '@jetbrains/ring-ui-built/components/loader-inline/loader-inline';
-import type {Api} from './api';
+import {optionsCacheKey, type Api} from './api';
+import {readCached} from './cache';
 import {submitOnEnter} from './keyboard';
 import type {Calendar, EditableEntry, EntryField, EntryForm as EntryFormSchema, EntryInput, Option} from './types';
 import {absenceLabel, daysFor} from './calendar';
@@ -100,12 +101,14 @@ const RefSelect: React.FC<{
       return undefined;
     }
     let cancelled = false;
-    setLoading(true);
     setError(null);
     const query: Record<string, string | null> = {};
     if (field.dependsOn) {
       query[field.dependsOn] = allRefs[field.dependsOn] ?? null;
     }
+    const cached = readCached<{options: Option[]}>(optionsCacheKey(field.key, query));
+    setItems(cached ? cached.options.map(toItem) : []);
+    setLoading(!cached);
     api.getOptions(field.key, query)
       .then(result => {
         if (!cancelled) {
@@ -208,6 +211,13 @@ export const EntryForm: React.FC<{
 
   useEffect(() => {
     if (initialSchema) {
+      if (!schema) {
+        if (!editEntry) {
+          setSelection(initialSelection(initialSchema));
+          setBillable(initialSchema.defaults.billable);
+        }
+        setSchema(initialSchema);
+      }
       return undefined;
     }
     let cancelled = false;
@@ -230,7 +240,7 @@ export const EntryForm: React.FC<{
     return () => {
       cancelled = true;
     };
-  }, [loadForm, initialSchema, editEntry]);
+  }, [loadForm, initialSchema, editEntry, schema]);
 
   const durationSeconds = useMemo(() => parseDuration(durationInput), [durationInput]);
   const effectiveStart = startTouched ? startInput : suggestStart(date, durationSeconds);

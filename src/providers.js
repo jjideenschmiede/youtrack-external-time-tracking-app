@@ -10,6 +10,7 @@ const OAUTH_SCOPE = [
   'absences:write', 'usersNonbusinessDays:read', 'userReports:read'
 ].join(' ');
 const TOKEN_LIFETIME_FALLBACK = 3600;
+const OAUTH_TIMEOUT = 20 * 1000;
 
 function toClockodoTime(iso) {
   const date = new Date(iso);
@@ -46,7 +47,7 @@ function clockodoError(response) {
 
 function clockodoConnection(credentials, lang, request) {
   if (request && request.oauth) {
-    const oauthConnection = new http.Connection(OAUTH_URL);
+    const oauthConnection = new http.Connection(OAUTH_URL, null, OAUTH_TIMEOUT);
     oauthConnection.addHeader('Accept', 'application/json');
     oauthConnection.addHeader('Content-Type', request.form ? 'application/x-www-form-urlencoded' : 'application/json');
     return oauthConnection;

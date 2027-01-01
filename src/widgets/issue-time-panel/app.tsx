@@ -1,4 +1,4 @@
-import React, {memo, useCallback, useEffect, useMemo, useRef, useState} from 'react';
+import React, {Suspense, lazy, memo, useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import Button from '@jetbrains/ring-ui-built/components/button/button';
 import Banner from '@jetbrains/ring-ui-built/components/banner/banner';
 import LoaderInline from '@jetbrains/ring-ui-built/components/loader-inline/loader-inline';
@@ -8,18 +8,26 @@ import pencilIcon from '@jetbrains/icons/pencil';
 import playIcon from '@jetbrains/icons/play';
 import stopIcon from '@jetbrains/icons/stop';
 import {Elapsed} from '../common/elapsed';
-import {createApi} from '../common/api';
-import {AccountForm} from '../common/account-form';
-import {EntryForm} from '../common/entry-form';
-import {TimeDialog} from '../common/time-dialog';
+import {cacheKeys, createApi} from '../common/api';
+import {readCached, writeCached} from '../common/cache';
 import {AiBadge} from '../common/ai-badge';
 import {formatDuration, formatShortDate} from '../common/duration';
 import {loadIssueContext, type IssueContext} from '../common/issue-context';
 import {canEdit} from '../common/editable';
 import type {AccountStatus, EntryForm as EntryFormSchema, EntryInput, IssueEntry, IssueSummary} from '../common/types';
 import {t} from '../common/i18n';
+import {registerHost} from '../common/host';
 
-const host = await YTApp.register();
+const loadEntryForm = () => import('../common/entry-form');
+const loadAccountForm = () => import('../common/account-form');
+const loadTimeDialog = () => import('../common/time-dialog');
+const EntryForm = lazy(() => loadEntryForm().then(module => ({default: module.EntryForm})));
+const AccountForm = lazy(() => loadAccountForm().then(module => ({default: module.AccountForm})));
+const TimeDialog = lazy(() => loadTimeDialog().then(module => ({default: module.TimeDialog})));
+
+const FORM_MAX_AGE = 30 * 1000;
+
+const host = await registerHost();
 
 const VISIBLE_ENTRIES = 3;
 const REFRESH_INTERVAL = 10 * 60 * 1000;
@@ -105,15 +113,29 @@ const EstimateBar: React.FC<{used: number; estimate: number}> = ({used, estimate
 const AppComponent: React.FunctionComponent = () => {
   const api = useMemo(() => createApi(host), []);
   const formRequest = useRef<Promise<EntryFormSchema> | null>(null);
+  const formRequested = useRef(0);
   const loadForm = useCallback(() => {
-    if (!formRequest.current) {
-      formRequest.current = api.getIssueEntryForm().catch(e => {
-        formRequest.current = null;
+    if (!formRequest.current || Date.now() - formRequested.current > FORM_MAX_AGE) {
+      formRequested.current = Date.now();
+      const started = api.getIssueEntryForm().catch(e => {
+        if (formRequest.current === started) {
+          formRequest.current = null;
+        }
         throw e;
       });
+      formRequest.current = started;
     }
     return formRequest.current;
   }, [api]);
+  const loadModal = useCallback(async () => {
+    try {
+      await Promise.all([loadEntryForm(), loadTimeDialog()]);
+      return true;
+    } catch {
+      host.alert(t('dataLoadFailed'));
+      return false;
+    }
+  }, []);
   const loadPlainForm = useCallback(() => api.getEntryForm(), [api]);
   const [editing, setEditing] = useState<IssueEntry | null>(null);
   const [timing, setTiming] = useState(false);
@@ -122,9 +144,9 @@ const AppComponent: React.FunctionComponent = () => {
   const [prefetched, setPrefetched] = useState<EntryFormSchema | null>(null);
   const [modalReady, setModalReady] = useState(false);
   const [closing, setClosing] = useState(false);
-  const [summary, setSummary] = useState<IssueSummary | null>(null);
+  const [summary, setSummary] = useState<IssueSummary | null>(() => readCached<IssueSummary>(cacheKeys.issue()));
   const [status, setStatus] = useState<AccountStatus | null>(null);
-  const [issue, setIssue] = useState<IssueContext | null>(null);
+  const [issue, setIssue] = useState<IssueContext | null>(() => readCached<IssueContext>(cacheKeys.issueContext()));
   const [error, setError] = useState<string | null>(null);
   const [mode, setMode] = useState<Mode>('view');
   const [expanded, setExpanded] = useState(false);
@@ -138,6 +160,7 @@ const AppComponent: React.FunctionComponent = () => {
         : await api.setEstimationField(nextIssue.estimationField).catch(() => loadedSummary);
       setSummary(nextSummary);
       setIssue(nextIssue);
+      writeCached(cacheKeys.issueContext(), nextIssue);
       if (needsRefresh(nextSummary) && await claimRefresh(nextIssue.id)) {
         api.refreshIssue()
           .then(async result => {
@@ -153,25 +176,40 @@ const AppComponent: React.FunctionComponent = () => {
   }, [api]);
 
   useEffect(() => {
+    api.warm();
     load();
-  }, [load]);
+  }, [api, load]);
+
+  const warmForm = useCallback(() => {
+    loadEntryForm().catch(() => undefined);
+    loadTimeDialog().catch(() => undefined);
+    loadForm().catch(() => undefined);
+  }, [loadForm]);
 
   const openEntry = useCallback(async () => {
     setOpening(true);
     try {
-      setPrefetched(await loadForm().catch(() => null));
+      const [form, ready] = await Promise.all([loadForm().catch(() => null), loadModal()]);
+      if (!ready) {
+        return;
+      }
+      setPrefetched(form);
       setModalReady(false);
       await host.enterModalMode();
       setMode('add');
     } finally {
       setOpening(false);
     }
-  }, [loadForm]);
+  }, [loadForm, loadModal]);
 
   const openClock = useCallback(async () => {
     setOpening(true);
     try {
-      setPrefetched(await loadForm().catch(() => null));
+      const [form, ready] = await Promise.all([loadForm().catch(() => null), loadModal()]);
+      if (!ready) {
+        return;
+      }
+      setPrefetched(form);
       setTiming(true);
       setModalReady(false);
       await host.enterModalMode();
@@ -179,7 +217,7 @@ const AppComponent: React.FunctionComponent = () => {
     } finally {
       setOpening(false);
     }
-  }, [loadForm]);
+  }, [loadForm, loadModal]);
 
   const stopClock = useCallback(async () => {
     setStopping(true);
@@ -198,7 +236,11 @@ const AppComponent: React.FunctionComponent = () => {
   const openEdit = useCallback(async (entry: IssueEntry) => {
     setOpening(true);
     try {
-      setPrefetched(await loadPlainForm().catch(() => null));
+      const [form, ready] = await Promise.all([loadPlainForm().catch(() => null), loadModal()]);
+      if (!ready) {
+        return;
+      }
+      setPrefetched(form);
       setEditing(entry);
       setModalReady(false);
       await host.enterModalMode();
@@ -206,7 +248,7 @@ const AppComponent: React.FunctionComponent = () => {
     } finally {
       setOpening(false);
     }
-  }, [loadPlainForm]);
+  }, [loadPlainForm, loadModal]);
 
   const closeEntry = useCallback(async () => {
     setClosing(true);
@@ -294,7 +336,7 @@ const AppComponent: React.FunctionComponent = () => {
         <div className="panel-header">
           <span className="panel-title">{account.providerName}</span>
           {mode !== 'connect' && (
-            <span className="panel-actions">
+            <span className="panel-actions" onPointerEnter={warmForm} onFocus={warmForm}>
               {clockHere && clock
                 ? (
                   <span className="panel-clock">
@@ -317,7 +359,8 @@ const AppComponent: React.FunctionComponent = () => {
         </div>
       )}
 
-      {mode === 'add' && account && (
+      <Suspense fallback={mode === 'connect' ? <LoaderInline/> : null}>
+        {mode === 'add' && account && (
         <TimeDialog title={dialogTitle(editing, timing)} hidden={!modalReady || closing} onClose={closeEntry}>
           <EntryForm
             key={editing ? editing.id : String(timing)}
@@ -336,7 +379,7 @@ const AppComponent: React.FunctionComponent = () => {
         </TimeDialog>
       )}
 
-      {mode === 'connect' && (
+        {mode === 'connect' && (
         status
           ? (
             <AccountForm
@@ -352,6 +395,7 @@ const AppComponent: React.FunctionComponent = () => {
           )
           : <LoaderInline/>
       )}
+      </Suspense>
 
       <div className="panel-fields">
         <span className="ett-label">{t('total')}</span>

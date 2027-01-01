@@ -12,6 +12,8 @@ const CUSTOMER_GROUPS_SOURCE = 'Customer groups';
 const CALENDAR_CACHE = 'calendar:';
 const MIN_YEAR = 2000;
 const MAX_YEAR = 2100;
+const SESSION_MARGIN = 60 * 1000;
+const SESSION_EARLY = 12 * 60 * 1000;
 
 function done(result) {
   return {result: result};
@@ -211,6 +213,33 @@ exports.connect = {
     }
     const profile = provider.parseVerify(body, env.credentials);
     return done(common.saveConnection(env.user, job.lang, provider, profile, env.credentials));
+  }
+};
+
+exports.session = {
+  start: (job, env) => {
+    if (!common.readAccount(env.user)) {
+      return done({connected: false, validFor: null});
+    }
+    const session = common.openSession(env.user, job.lang);
+    job.provider = session.provider.id;
+    const credentials = session.credentials;
+    if (!credentials.refreshToken) {
+      return done({connected: true, validFor: null});
+    }
+    const validFor = credentials.expiresAt - SESSION_MARGIN - Date.now();
+    const early = !!job.params.early && validFor < SESSION_EARLY;
+    if (validFor > 0 && (!early || common.renewalRunning(env.user))) {
+      return done({connected: true, validFor: validFor});
+    }
+    const request = session.provider.verifyRequest();
+    request.renew = early;
+    return send(request);
+  },
+  next: (job, env, request, body) => {
+    common.updateLock(env.user, providers.find(job.provider).parseVerify(body, env.credentials).lock);
+    const validFor = env.credentials && env.credentials.expiresAt ? env.credentials.expiresAt - SESSION_MARGIN - Date.now() : null;
+    return done({connected: true, validFor: validFor});
   }
 };
 

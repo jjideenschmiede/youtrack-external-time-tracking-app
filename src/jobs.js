@@ -12,6 +12,8 @@ const REUSABLE_SLOTS = 8;
 const MAX_PAGES = 8;
 const REFRESH_MARGIN = 60 * 1000;
 const REFRESH_REJECTED = [400, 401];
+const HINT_REUSE_AFTER = 1000;
+const UNREAD_REUSE_AFTER = 60 * 1000;
 
 function slotName(index) {
   return 'timeTrackingJob' + index;
@@ -44,21 +46,70 @@ function writeJob(user, job) {
   user.extensionProperties[slotName(slotOf(job.id))] = expires + ';' + JSON.stringify(job);
 }
 
-function pickSlot(user) {
+function reusable(job, now) {
+  if (!job) {
+    return true;
+  }
+  if (!job.hinted || job.status === 'pending') {
+    return false;
+  }
+  return now - (job.finished || 0) > (job.delivered ? HINT_REUSE_AFTER : UNREAD_REUSE_AFTER);
+}
+
+function hintIndex(hint) {
+  const index = /^\d{1,2}$/.test(String(hint || '')) ? Number(hint) : -1;
+  return index >= 0 && index < SLOTS ? index : null;
+}
+
+function hintedSlot(user, hint) {
+  const index = hintIndex(hint);
+  if (index === null) {
+    return null;
+  }
+  const now = Date.now();
+  const slot = readSlot(user, index);
+  if (!slot || slot.expires <= now) {
+    return index;
+  }
+  return reusable(common.parseJson(slot.body, null), now) ? index : null;
+}
+
+function requestedSlot(ctx) {
+  try {
+    return ctx.request && typeof ctx.request.getParameter === 'function' ? ctx.request.getParameter('slot') : null;
+  } catch {
+    return null;
+  }
+}
+
+function pickSlot(user, hint) {
+  const hinted = hintedSlot(user, hint);
+  if (hinted !== null) {
+    return hinted;
+  }
   const now = Date.now();
   const free = [];
-  const taken = [];
+  const finished = [];
+  const pending = [];
   for (let index = 0; index < SLOTS; index++) {
     const slot = readSlot(user, index);
-    if (!slot || slot.expires <= now) {
+    const job = slot && slot.expires > now ? common.parseJson(slot.body, null) : null;
+    if (reusable(job, now)) {
       free.push(index);
+    } else if (job.status === 'pending') {
+      pending.push({index: index, expires: slot.expires});
     } else {
-      taken.push({index: index, expires: slot.expires});
+      finished.push({index: index, expires: slot.expires});
     }
   }
   if (free.length > 0) {
-    return free[Math.floor(Math.random() * free.length)];
+    const wanted = hintIndex(hint);
+    if (wanted === null) {
+      return free[Math.floor(Math.random() * free.length)];
+    }
+    return free[wanted % free.length];
   }
+  const taken = finished.length > 0 ? finished : pending;
   const oldest = taken.sort((a, b) => a.expires - b.expires).slice(0, REUSABLE_SLOTS);
   return oldest[Math.floor(Math.random() * oldest.length)].index;
 }
@@ -91,6 +142,9 @@ function dispatch(ctx, job, request, credentials, pendingCredentials, renewing) 
   const connection = provider.connection(credentials, job.lang, request);
   const query = provider.pageQuery(request);
   job.request = request;
+  if (!request.oauth) {
+    job.token = pendingCredentials || !credentials ? null : credentials.expiresAt || null;
+  }
   ctx.store('jobId', job.id);
   ctx.store('renewing', renewing && !pendingCredentials ? String(credentials.expiresAt) : '');
   if (pendingCredentials) {
@@ -115,21 +169,24 @@ function canRefresh(provider, request, credentials) {
   return !!provider.oauth && !request.oauth && !!credentials && !!credentials.refreshToken;
 }
 
-function refresh(ctx, job, request, credentials, pendingCredentials) {
-  if (!pendingCredentials) {
-    if (common.renewalRunning(ctx.currentUser)) {
-      job.waiting = request;
-      return;
-    }
-    common.markRenewal(ctx.currentUser, true);
-  }
+function renew(ctx, job, request, credentials, pendingCredentials) {
   job.resume = request;
   job.renewing = credentials.expiresAt;
   dispatch(ctx, job, providers.find(job.provider).oauth.refreshRequest(credentials), credentials, pendingCredentials, true);
 }
 
+function refresh(ctx, job, request, credentials, pendingCredentials) {
+  if (pendingCredentials) {
+    renew(ctx, job, request, credentials, true);
+    return;
+  }
+  job.waiting = request;
+  job.stale = credentials.expiresAt;
+  job.claim = common.renewalRunning(ctx.currentUser) ? null : common.claimRenewal(ctx.currentUser);
+}
+
 function send(ctx, job, request, credentials, pendingCredentials) {
-  if (canRefresh(providers.find(job.provider), request, credentials) && !isFresh(credentials)) {
+  if (canRefresh(providers.find(job.provider), request, credentials) && (request.renew || !isFresh(credentials))) {
     refresh(ctx, job, request, credentials, pendingCredentials);
     return;
   }
@@ -151,7 +208,7 @@ function storeRenewal(ctx, user) {
   if (!renewing) {
     return;
   }
-  common.markRenewal(user, false);
+  common.releaseRenewal(user);
   const response = ctx.response;
   const body = response && response.isSuccess ? common.parseJson(response.response, null) : null;
   const saved = savedCredentials(user);
@@ -163,6 +220,7 @@ function storeRenewal(ctx, user) {
   user.extensionProperties.timeTrackingCredentials = JSON.stringify(
     account.provider.oauth.parseToken(body, saved.clientId, saved)
   );
+  common.keepAlive(user, true);
 }
 
 function renewedCredentials(user, provider, job, response, credentials, pendingCredentials) {
@@ -178,8 +236,11 @@ function renewedCredentials(user, provider, job, response, credentials, pendingC
     return i18n.fail('providerNoToken', {provider: provider.name});
   }
   if (response && REFRESH_REJECTED.indexOf(response.code) !== -1) {
-    console.warn('external-time-tracking: token renewal rejected with ' + response.code + ' ' + rejectionReason(response));
-    return i18n.fail('providerAuthorizationExpired', {provider: provider.name});
+    const reason = rejectionReason(response);
+    console.warn('external-time-tracking: token renewal rejected with ' + response.code + ' ' + reason);
+    return reason
+      ? i18n.fail('providerAuthorizationRejected', {provider: provider.name, reason: response.code + ' ' + reason})
+      : i18n.fail('providerAuthorizationExpired', {provider: provider.name});
   }
   return provider.fail(response || {code: 0, response: null});
 }
@@ -217,8 +278,10 @@ function start(ctx, lang, kind, params) {
   if (user.extensionProperties.timeTrackingJobs) {
     user.extensionProperties.timeTrackingJobs = null;
   }
+  const hint = requestedSlot(ctx);
   const job = {
-    id: pickSlot(user).toString(36) + '-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8),
+    id: pickSlot(user, hint).toString(36) + '-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8),
+    hinted: hint !== null && hint !== undefined,
     kind: kind,
     lang: lang,
     params: params || {},
@@ -321,8 +384,12 @@ function onProviderResponse(ctx) {
       return;
     }
     if (response && response.code === 401 && !job.renewed && canRefresh(provider, request, credentials)) {
+      if (!pendingCredentials && job.token && credentials.expiresAt !== job.token && isFresh(credentials)) {
+        dispatch(ctx, job, request, credentials, false);
+      } else {
+        refresh(ctx, job, request, credentials, pendingCredentials);
+      }
       job.renewed = true;
-      refresh(ctx, job, request, credentials, pendingCredentials);
       writeJob(user, job);
       return;
     }
@@ -368,9 +435,25 @@ function onProviderResponse(ctx) {
 
 function resumeWaiting(ctx, user, job) {
   const request = job.waiting;
+  const credentials = savedCredentials(user);
+  const renewedElsewhere = !!credentials && credentials.expiresAt !== job.stale && isFresh(credentials);
+  const granted = common.renewalGranted(user, job.claim);
+  if (!renewedElsewhere && !granted && (common.renewalClaimed(user, job.claim) || common.renewalRunning(user))) {
+    return;
+  }
   job.waiting = null;
   try {
-    send(ctx, job, request, savedCredentials(user), false);
+    if (renewedElsewhere) {
+      if (common.renewalClaimed(user, job.claim)) {
+        common.releaseRenewal(user);
+      }
+      dispatch(ctx, job, request, credentials, false);
+    } else if (granted && canRefresh(providers.find(job.provider), request, credentials)) {
+      common.startRenewal(user, job.claim);
+      renew(ctx, job, request, credentials, false);
+    } else {
+      send(ctx, job, request, credentials, false);
+    }
   } catch (e) {
     fail(job, e);
   }
@@ -383,13 +466,20 @@ function jobState(ctx, id) {
   if (!job) {
     return {status: 'lost'};
   }
-  if (job.status === 'pending' && job.waiting && !common.renewalRunning(user)) {
+  if (job.status === 'pending' && job.waiting) {
     resumeWaiting(ctx, user, job);
   }
   if (job.status === 'error') {
     i18n.failRaw(job.error);
   }
-  return job.status === 'done' ? {status: 'done', result: job.result} : {status: 'pending'};
+  if (job.status !== 'done') {
+    return {status: 'pending'};
+  }
+  if (!job.delivered) {
+    job.delivered = true;
+    writeJob(user, job);
+  }
+  return {status: 'done', result: job.result};
 }
 
 exports.start = start;

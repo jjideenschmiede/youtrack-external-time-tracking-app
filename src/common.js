@@ -9,7 +9,10 @@ const CACHE_MAX_AGE = 24 * 3600 * 1000;
 const CACHE_MAX_KEYS = 80;
 const MAX_LABEL_LENGTH = 200;
 const MAX_NOTE_LENGTH = 512;
-const RENEWAL_LEASE = 20 * 1000;
+const RENEWAL_LEASE = 3 * 60 * 1000;
+const RENEWAL_CLAIM = 10 * 1000;
+const RENEWAL_SETTLE = 1000;
+const RENEWAL_IDLE = '0';
 const OAUTH_CALLBACK_PATTERN = /^https?:\/\/[^\s?#]+\/api\/appResources\/[^\s?#/]+\/widgets\/oauth-callback\/index\.html$/;
 const OAUTH_CLIENT_MAX_AGE = 30 * 24 * 3600 * 1000;
 
@@ -47,12 +50,47 @@ function isGuest(user) {
   return !user || user.login === 'guest';
 }
 
-function renewalRunning(user) {
-  return Number(user.extensionProperties.timeTrackingRenewal) + RENEWAL_LEASE > Date.now();
+function readRenewal(user) {
+  const parts = String(user.extensionProperties.timeTrackingRenewal || '').split(':');
+  return {claim: parts[0] || '', claimedAt: Number(parts[1]) || 0, sentAt: Number(parts[2]) || 0};
 }
 
-function markRenewal(user, running) {
-  user.extensionProperties.timeTrackingRenewal = running ? String(Date.now()) : null;
+function renewalRunning(user) {
+  const renewal = readRenewal(user);
+  return renewal.sentAt
+    ? renewal.sentAt + RENEWAL_LEASE > Date.now()
+    : renewal.claimedAt + RENEWAL_CLAIM > Date.now();
+}
+
+function claimRenewal(user) {
+  const claim = Math.random().toString(36).slice(2, 10);
+  user.extensionProperties.timeTrackingRenewal = claim + ':' + Date.now() + ':0';
+  return claim;
+}
+
+function renewalGranted(user, claim) {
+  const renewal = readRenewal(user);
+  return !!claim && renewal.claim === claim && !renewal.sentAt && renewal.claimedAt + RENEWAL_SETTLE <= Date.now();
+}
+
+function renewalClaimed(user, claim) {
+  const renewal = readRenewal(user);
+  return !!claim && renewal.claim === claim && !renewal.sentAt;
+}
+
+function startRenewal(user, claim) {
+  const started = Date.now();
+  user.extensionProperties.timeTrackingRenewal = (claim || Math.random().toString(36).slice(2, 10)) + ':' + started + ':' + started;
+}
+
+function keepAlive(user, wanted) {
+  if (!!user.extensionProperties.timeTrackingKeepAlive !== wanted) {
+    user.extensionProperties.timeTrackingKeepAlive = wanted;
+  }
+}
+
+function releaseRenewal(user) {
+  user.extensionProperties.timeTrackingRenewal = RENEWAL_IDLE;
 }
 
 function readAccount(user) {
@@ -127,6 +165,8 @@ function saveConnection(user, lang, provider, profile, credentials) {
     connectedAt: Date.now()
   });
   user.extensionProperties.timeTrackingCredentials = JSON.stringify(credentials);
+  keepAlive(user, !!credentials.refreshToken);
+  releaseRenewal(user);
   if (!sameAccount) {
     user.extensionProperties.timeTrackingPreferences = null;
     user.extensionProperties.timeTrackingCache = null;
@@ -218,7 +258,8 @@ function updateLock(user, lock) {
 function disconnect(user, lang) {
   user.extensionProperties.timeTrackingAccount = null;
   user.extensionProperties.timeTrackingCredentials = null;
-  user.extensionProperties.timeTrackingRenewal = null;
+  keepAlive(user, false);
+  releaseRenewal(user);
   user.extensionProperties.timeTrackingPreferences = null;
   user.extensionProperties.timeTrackingCache = null;
   user.extensionProperties.timeTrackingClock = null;
@@ -622,7 +663,12 @@ exports.parseJson = parseJson;
 exports.respond = respond;
 exports.requestBody = requestBody;
 exports.renewalRunning = renewalRunning;
-exports.markRenewal = markRenewal;
+exports.claimRenewal = claimRenewal;
+exports.renewalGranted = renewalGranted;
+exports.renewalClaimed = renewalClaimed;
+exports.startRenewal = startRenewal;
+exports.releaseRenewal = releaseRenewal;
+exports.keepAlive = keepAlive;
 exports.readAccount = readAccount;
 exports.openSession = openSession;
 exports.publicAccount = publicAccount;

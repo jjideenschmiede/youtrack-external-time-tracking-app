@@ -6,16 +6,18 @@ import Link from '@jetbrains/ring-ui-built/components/link/link';
 import Tag from '@jetbrains/ring-ui-built/components/tag/tag';
 import stopIcon from '@jetbrains/icons/stop';
 import {Elapsed} from '../common/elapsed';
-import {createApi} from '../common/api';
+import {cacheKeys, createApi} from '../common/api';
+import {readCached} from '../common/cache';
 import {formatTime} from '../common/duration';
-import type {RunningClock} from '../common/types';
+import type {AccountStatus, RunningClock} from '../common/types';
 import {t} from '../common/i18n';
+import {registerHost} from '../common/host';
 
 const REFRESH_MS = 60000;
 
 let refresh: () => void = () => undefined;
 
-const host = await YTApp.register({onRefresh: () => refresh()});
+const host = await registerHost({onRefresh: () => refresh()});
 
 function meta(clock: RunningClock): string {
   const refs = clock.refs ?? {};
@@ -29,8 +31,13 @@ function description(clock: RunningClock): string {
 
 const AppComponent: React.FunctionComponent = () => {
   const api = useMemo(() => createApi(host), []);
-  const [connected, setConnected] = useState<boolean | null>(null);
-  const [clock, setClock] = useState<RunningClock | null>(null);
+  const [connected, setConnected] = useState<boolean | null>(() => {
+    const cached = readCached<AccountStatus>(cacheKeys.status);
+    return cached ? !!cached.account : null;
+  });
+  const [clock, setClock] = useState<RunningClock | null>(
+    () => readCached<{clock: RunningClock | null}>(cacheKeys.clock)?.clock ?? null
+  );
   const [error, setError] = useState<string | null>(null);
   const [stopping, setStopping] = useState(false);
 
@@ -47,6 +54,7 @@ const AppComponent: React.FunctionComponent = () => {
   }, [api]);
 
   useEffect(() => {
+    api.warm();
     refresh = load;
     load();
     const timer = window.setInterval(() => {
@@ -58,7 +66,7 @@ const AppComponent: React.FunctionComponent = () => {
       refresh = () => undefined;
       window.clearInterval(timer);
     };
-  }, [load]);
+  }, [api, load]);
 
   const stopClock = useCallback(async (running: RunningClock) => {
     setStopping(true);

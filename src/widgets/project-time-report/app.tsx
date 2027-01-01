@@ -7,14 +7,16 @@ import Link from '@jetbrains/ring-ui-built/components/link/link';
 import chevronLeftIcon from '@jetbrains/icons/chevron-left';
 import chevronRightIcon from '@jetbrains/icons/chevron-right';
 import downloadIcon from '@jetbrains/icons/download';
-import {createApi} from '../common/api';
+import {cacheKeys, createApi} from '../common/api';
+import {readCached} from '../common/cache';
 import {AiBadge} from '../common/ai-badge';
 import {addDays, dateKey, formatDuration, formatShortDate, isoWeek, startOfDay, startOfWeek} from '../common/duration';
-import type {ProjectReportEntry} from '../common/types';
+import type {ProjectReport, ProjectReportEntry} from '../common/types';
 import {lang, locale, t} from '../common/i18n';
 import type {MessageKey} from '../common/i18n';
+import {registerHost} from '../common/host';
 
-const host = await YTApp.register();
+const host = await registerHost();
 
 const DAYS_PER_WEEK = 7;
 const ENTRY_LIMIT = 25;
@@ -178,6 +180,10 @@ const AppComponent: React.FunctionComponent = () => {
   const load = useCallback(async () => {
     setLoading(true);
     setError(null);
+    const cached = readCached<ProjectReport>(cacheKeys.report(start, end));
+    if (cached) {
+      setEntries(cached.entries);
+    }
     try {
       const report = await api.getProjectReport(start, end);
       setEntries(report.entries);

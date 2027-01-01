@@ -12,8 +12,9 @@ import {useOAuthConnect} from '../common/oauth-connect';
 import type {Account, AccountStatus, ProviderInfo} from '../common/types';
 import {t} from '../common/i18n';
 import {McpAddress} from './mcp-address';
+import {registerHost} from '../common/host';
 
-const host = await YTApp.register();
+const host = await registerHost();
 const isOwnProfile = !YTApp.entity || !YTApp.me || YTApp.entity.id === YTApp.me.id;
 
 interface ProviderItem {
