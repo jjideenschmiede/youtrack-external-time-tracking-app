@@ -1,4 +1,4 @@
-import React, {memo, useCallback, useEffect, useMemo, useState} from 'react';
+import React, {memo, useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import Button from '@jetbrains/ring-ui-built/components/button/button';
 import Heading from '@jetbrains/ring-ui-built/components/heading/heading';
 import Banner from '@jetbrains/ring-ui-built/components/banner/banner';
@@ -132,6 +132,7 @@ const AppComponent: React.FunctionComponent = () => {
   const api = useMemo(() => createApi(host), []);
   const loadForm = useCallback(() => api.getEntryForm(), [api]);
   const [formSchema, setFormSchema] = useState<EntryFormSchema | null>(null);
+  const loadRun = useRef(0);
   const [status, setStatus] = useState<AccountStatus | null>(() => readCached<AccountStatus>(cacheKeys.status));
   const [weekStart, setWeekStart] = useState<Date>(() => startOfWeek(new Date()));
   const [entries, setEntries] = useState<TimeEntry[] | null>(null);
@@ -159,6 +160,7 @@ const AppComponent: React.FunctionComponent = () => {
   }, [api]);
 
   const loadEntries = useCallback(async () => {
+    const run = ++loadRun.current;
     setLoading(true);
     setError(null);
     const weekEndKey = dateKey(addDays(weekStart, DAYS_PER_WEEK - 1));
@@ -172,6 +174,9 @@ const AppComponent: React.FunctionComponent = () => {
         api.getEntries(weekStart, addDays(weekStart, DAYS_PER_WEEK)),
         api.getCalendar(dateKey(weekStart), weekEndKey).catch(() => null)
       ]);
+      if (run !== loadRun.current) {
+        return;
+      }
       setEntries(result.entries);
       setCalendar(nextCalendar);
       if (result.account) {
@@ -179,11 +184,20 @@ const AppComponent: React.FunctionComponent = () => {
         setStatus(prev => (prev ? {...prev, account} : prev));
       }
     } catch (e) {
-      setError(e instanceof Error ? e.message : t('entriesLoadFailed'));
+      if (run === loadRun.current) {
+        setError(e instanceof Error ? e.message : t('entriesLoadFailed'));
+      }
     } finally {
-      setLoading(false);
+      if (run === loadRun.current) {
+        setLoading(false);
+      }
     }
   }, [api, weekStart]);
+
+  const openDialog = useCallback(() => {
+    refreshForm();
+    setDialogOpen(true);
+  }, [refreshForm]);
 
   const connected = !!status?.account;
   const canAddAbsence = (status?.account?.absenceTypes?.length ?? 0) > 0;
@@ -343,7 +357,7 @@ const AppComponent: React.FunctionComponent = () => {
           {absenceTypes.length > 0 && (
             <Button onClick={() => setAbsenceOpen(true)}>{t('addAbsence')}</Button>
           )}
-          <Button primary onClick={() => setDialogOpen(true)}>{t('logTime')}</Button>
+          <Button primary onClick={openDialog}>{t('logTime')}</Button>
         </div>
       </div>
 

@@ -13,6 +13,7 @@ const MAX_PAGES = 8;
 const REFRESH_MARGIN = 60 * 1000;
 const REFRESH_REJECTED = [400, 401];
 const HINT_REUSE_AFTER = 5 * 1000;
+const UNREAD_REUSE_AFTER = 60 * 1000;
 
 function slotName(index) {
   return 'timeTrackingJob' + index;
@@ -45,6 +46,16 @@ function writeJob(user, job) {
   user.extensionProperties[slotName(slotOf(job.id))] = expires + ';' + JSON.stringify(job);
 }
 
+function reusable(job, now) {
+  if (!job) {
+    return true;
+  }
+  if (!job.hinted || job.status === 'pending') {
+    return false;
+  }
+  return now - (job.finished || 0) > (job.delivered ? HINT_REUSE_AFTER : UNREAD_REUSE_AFTER);
+}
+
 function hintedSlot(user, hint) {
   const index = /^\d{1,2}$/.test(String(hint || '')) ? Number(hint) : -1;
   if (index < 0 || index >= SLOTS) {
@@ -55,9 +66,7 @@ function hintedSlot(user, hint) {
   if (!slot || slot.expires <= now) {
     return index;
   }
-  const job = common.parseJson(slot.body, null);
-  const reusable = !job || (job.hinted && job.status !== 'pending' && now - (job.finished || 0) > HINT_REUSE_AFTER);
-  return reusable ? index : null;
+  return reusable(common.parseJson(slot.body, null), now) ? index : null;
 }
 
 function requestedSlot(ctx) {
@@ -75,18 +84,23 @@ function pickSlot(user, hint) {
   }
   const now = Date.now();
   const free = [];
-  const taken = [];
+  const finished = [];
+  const pending = [];
   for (let index = 0; index < SLOTS; index++) {
     const slot = readSlot(user, index);
-    if (!slot || slot.expires <= now) {
+    const job = slot && slot.expires > now ? common.parseJson(slot.body, null) : null;
+    if (reusable(job, now)) {
       free.push(index);
+    } else if (job.status === 'pending') {
+      pending.push({index: index, expires: slot.expires});
     } else {
-      taken.push({index: index, expires: slot.expires});
+      finished.push({index: index, expires: slot.expires});
     }
   }
   if (free.length > 0) {
     return free[Math.floor(Math.random() * free.length)];
   }
+  const taken = finished.length > 0 ? finished : pending;
   const oldest = taken.sort((a, b) => a.expires - b.expires).slice(0, REUSABLE_SLOTS);
   return oldest[Math.floor(Math.random() * oldest.length)].index;
 }
@@ -357,12 +371,12 @@ function onProviderResponse(ctx) {
       return;
     }
     if (response && response.code === 401 && !job.renewed && canRefresh(provider, request, credentials)) {
-      job.renewed = true;
       if (!pendingCredentials && job.token && credentials.expiresAt !== job.token && isFresh(credentials)) {
         dispatch(ctx, job, request, credentials, false);
       } else {
         refresh(ctx, job, request, credentials, pendingCredentials);
       }
+      job.renewed = !job.waiting;
       writeJob(user, job);
       return;
     }
@@ -429,7 +443,14 @@ function jobState(ctx, id) {
   if (job.status === 'error') {
     i18n.failRaw(job.error);
   }
-  return job.status === 'done' ? {status: 'done', result: job.result} : {status: 'pending'};
+  if (job.status !== 'done') {
+    return {status: 'pending'};
+  }
+  if (!job.delivered) {
+    job.delivered = true;
+    writeJob(user, job);
+  }
+  return {status: 'done', result: job.result};
 }
 
 exports.start = start;

@@ -211,6 +211,13 @@ export const EntryForm: React.FC<{
 
   useEffect(() => {
     if (initialSchema) {
+      if (!schema) {
+        if (!editEntry) {
+          setSelection(initialSelection(initialSchema));
+          setBillable(initialSchema.defaults.billable);
+        }
+        setSchema(initialSchema);
+      }
       return undefined;
     }
     let cancelled = false;
@@ -233,7 +240,7 @@ export const EntryForm: React.FC<{
     return () => {
       cancelled = true;
     };
-  }, [loadForm, initialSchema, editEntry]);
+  }, [loadForm, initialSchema, editEntry, schema]);
 
   const durationSeconds = useMemo(() => parseDuration(durationInput), [durationInput]);
   const effectiveStart = startTouched ? startInput : suggestStart(date, durationSeconds);

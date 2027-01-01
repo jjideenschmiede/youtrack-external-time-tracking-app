@@ -25,6 +25,8 @@ const EntryForm = lazy(() => loadEntryForm().then(module => ({default: module.En
 const AccountForm = lazy(() => loadAccountForm().then(module => ({default: module.AccountForm})));
 const TimeDialog = lazy(() => loadTimeDialog().then(module => ({default: module.TimeDialog})));
 
+const FORM_MAX_AGE = 30 * 1000;
+
 const host = await registerHost();
 
 const VISIBLE_ENTRIES = 3;
@@ -111,15 +113,29 @@ const EstimateBar: React.FC<{used: number; estimate: number}> = ({used, estimate
 const AppComponent: React.FunctionComponent = () => {
   const api = useMemo(() => createApi(host), []);
   const formRequest = useRef<Promise<EntryFormSchema> | null>(null);
+  const formRequested = useRef(0);
   const loadForm = useCallback(() => {
-    if (!formRequest.current) {
-      formRequest.current = api.getIssueEntryForm().catch(e => {
-        formRequest.current = null;
+    if (!formRequest.current || Date.now() - formRequested.current > FORM_MAX_AGE) {
+      formRequested.current = Date.now();
+      const started = api.getIssueEntryForm().catch(e => {
+        if (formRequest.current === started) {
+          formRequest.current = null;
+        }
         throw e;
       });
+      formRequest.current = started;
     }
     return formRequest.current;
   }, [api]);
+  const loadModal = useCallback(async () => {
+    try {
+      await Promise.all([loadEntryForm(), loadTimeDialog()]);
+      return true;
+    } catch {
+      host.alert(t('dataLoadFailed'));
+      return false;
+    }
+  }, []);
   const loadPlainForm = useCallback(() => api.getEntryForm(), [api]);
   const [editing, setEditing] = useState<IssueEntry | null>(null);
   const [timing, setTiming] = useState(false);
@@ -173,19 +189,27 @@ const AppComponent: React.FunctionComponent = () => {
   const openEntry = useCallback(async () => {
     setOpening(true);
     try {
-      setPrefetched(await loadForm().catch(() => null));
+      const [form, ready] = await Promise.all([loadForm().catch(() => null), loadModal()]);
+      if (!ready) {
+        return;
+      }
+      setPrefetched(form);
       setModalReady(false);
       await host.enterModalMode();
       setMode('add');
     } finally {
       setOpening(false);
     }
-  }, [loadForm]);
+  }, [loadForm, loadModal]);
 
   const openClock = useCallback(async () => {
     setOpening(true);
     try {
-      setPrefetched(await loadForm().catch(() => null));
+      const [form, ready] = await Promise.all([loadForm().catch(() => null), loadModal()]);
+      if (!ready) {
+        return;
+      }
+      setPrefetched(form);
       setTiming(true);
       setModalReady(false);
       await host.enterModalMode();
@@ -193,7 +217,7 @@ const AppComponent: React.FunctionComponent = () => {
     } finally {
       setOpening(false);
     }
-  }, [loadForm]);
+  }, [loadForm, loadModal]);
 
   const stopClock = useCallback(async () => {
     setStopping(true);
@@ -212,7 +236,11 @@ const AppComponent: React.FunctionComponent = () => {
   const openEdit = useCallback(async (entry: IssueEntry) => {
     setOpening(true);
     try {
-      setPrefetched(await loadPlainForm().catch(() => null));
+      const [form, ready] = await Promise.all([loadPlainForm().catch(() => null), loadModal()]);
+      if (!ready) {
+        return;
+      }
+      setPrefetched(form);
       setEditing(entry);
       setModalReady(false);
       await host.enterModalMode();
@@ -220,7 +248,7 @@ const AppComponent: React.FunctionComponent = () => {
     } finally {
       setOpening(false);
     }
-  }, [loadPlainForm]);
+  }, [loadPlainForm, loadModal]);
 
   const closeEntry = useCallback(async () => {
     setClosing(true);

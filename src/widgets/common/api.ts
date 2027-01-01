@@ -1,5 +1,5 @@
 import type {HostAPI} from '../../../@types/globals';
-import {dropCached, readCached, readShared, writeCached} from './cache';
+import {dropCached, readCached, readShared, removeCached, writeCached} from './cache';
 import {lang, t} from './i18n';
 import type {AbsenceBalance, AbsenceInput, Account, AccountStatus, Calendar, EntryForm, EntryInput, IssueSummary, OAuthAuthorization, OAuthGrant, Option, ProjectReport, RunningClock, TimeEntry} from './types';
 
@@ -26,20 +26,18 @@ const LOST_RETRIES = 2;
 const SLOTS = 16;
 const SESSION_KEY = 'session';
 const SESSION_CLAIM = 'session-claim';
-const CLAIM_WAIT = 15000;
+const CLAIM_WAIT = 3000;
 const CLAIM_POLL = 150;
-const CLAIM_MAX_AGE = 20000;
+const CLAIM_MAX_AGE = 5000;
 const SESSION_SLACK = 30000;
 const SESSION_UNBOUND = 3600000;
 const SESSION_DISCONNECTED = 60000;
 
 export const cacheKeys = {
   status: 'status',
-  form: 'form',
   clock: 'clock',
   entries: (from: Date) => `entries:${from.toISOString()}`,
   calendar: (fromDate: string, toDate: string) => `calendar:${fromDate}:${toDate}`,
-  balance: (year: number) => `balance:${year}`,
   options: (field: string, parent: string) => `options:${field}:${parent}`,
   issue: () => `issue:${YTApp.entity?.id ?? ''}`,
   issueContext: () => `issue-context:${YTApp.entity?.id ?? ''}`,
@@ -129,8 +127,8 @@ function rememberSession(state: SessionState): void {
 
 function forgetSession(): void {
   sessionUntil = 0;
-  dropCached(SESSION_KEY);
-  dropCached(SESSION_CLAIM);
+  removeCached(SESSION_KEY);
+  removeCached(SESSION_CLAIM);
 }
 
 async function sharedSessionValid(): Promise<boolean> {
@@ -158,7 +156,7 @@ async function renewSession(host: HostAPI): Promise<void> {
   try {
     rememberSession(await runJob<SessionState>(host, 'account/session', {}, LOST_RETRIES));
   } finally {
-    dropCached(SESSION_CLAIM);
+    removeCached(SESSION_CLAIM);
   }
 }
 
@@ -214,7 +212,7 @@ export function createApi(host: HostAPI) {
       reconnected(job<AccountStatus>(host, 'account/connect', {body: {provider, oauth}}, false, false)),
     disconnect: () => reconnected(request<AccountStatus>(host, 'account/disconnect', {method: 'POST', body: {}})),
 
-    getEntryForm: () => keep(cacheKeys.form, request<EntryForm>(host, 'timesheet/form')),
+    getEntryForm: () => request<EntryForm>(host, 'timesheet/form'),
     getIssueEntryForm: () => job<EntryForm>(host, 'issue/form', {scope: true}, true),
     getOptions: (field: string, refs: Record<string, string | null>) => {
       const selected: Record<string, string> = {};
@@ -230,12 +228,14 @@ export function createApi(host: HostAPI) {
       cacheKeys.entries(from),
       job<{entries: TimeEntry[]; account?: Account | null}>(host, 'timesheet/list', {body: {from: from.toISOString(), to: to.toISOString()}}, true)
     ),
-    getCalendar: (fromDate: string, toDate: string) =>
-      keep(cacheKeys.calendar(fromDate, toDate), job<Calendar>(host, 'timesheet/calendar', {body: {fromDate, toDate}}, true)),
+    getCalendar: (fromDate: string, toDate: string) => {
+      const result = job<Calendar>(host, 'timesheet/calendar', {body: {fromDate, toDate}}, true);
+      return fromDate === toDate ? result : keep(cacheKeys.calendar(fromDate, toDate), result);
+    },
     createAbsence: (input: AbsenceInput) =>
       job<{requested: boolean}>(host, 'timesheet/absences', {body: input}),
     getAbsenceBalance: (year: number) =>
-      keep(cacheKeys.balance(year), job<AbsenceBalance>(host, 'timesheet/absences/balance', {body: {year}}, true)),
+      job<AbsenceBalance>(host, 'timesheet/absences/balance', {body: {year}}, true),
     cancelAbsence: (id: string, requested: boolean) =>
       job<{cancelled: boolean}>(host, 'timesheet/absences/cancel', {body: {id, requested}}),
     createEntry: (input: EntryInput) =>
@@ -244,7 +244,10 @@ export function createApi(host: HostAPI) {
       job<{entry: TimeEntry}>(host, 'timesheet/update', {body: {id, entry: input, previousText}}),
 
     syncClock: () => keep(cacheKeys.clock, job<{clock: RunningClock | null}>(host, 'timesheet/clock', {}, true)),
-    stopClock: (id: string) => job<{clock: RunningClock | null}>(host, 'timesheet/clock/stop', {body: {id}}),
+    stopClock: (id: string) => job<{clock: RunningClock | null}>(host, 'timesheet/clock/stop', {body: {id}}).then(result => {
+      writeCached(cacheKeys.clock, {clock: result.clock ?? null});
+      return result;
+    }),
     startIssueClock: (input: EntryInput) =>
       keep(cacheKeys.issue(), job<IssueSummary>(host, 'issue/clock/start', {body: input, scope: true})),
     stopIssueClock: () => keep(cacheKeys.issue(), job<IssueSummary>(host, 'issue/clock/stop', {scope: true})),
