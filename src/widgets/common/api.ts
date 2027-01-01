@@ -30,6 +30,8 @@ const CLAIM_WAIT = 3000;
 const CLAIM_POLL = 150;
 const CLAIM_MAX_AGE = 5000;
 const SESSION_SLACK = 5000;
+const SESSION_EARLY = 10 * 60 * 1000;
+const EARLY_PAUSE = 60 * 1000;
 const SESSION_UNBOUND = 3600000;
 const SESSION_DISCONNECTED = 60000;
 
@@ -51,6 +53,7 @@ class JobLostError extends Error {}
 let slotCursor = Math.floor(Math.random() * SLOTS);
 let sessionUntil = 0;
 let pendingSession: Promise<void> | null = null;
+let earlyTried = 0;
 const claimId = Math.random().toString(36).slice(2);
 
 function wait(ms: number): Promise<void> {
@@ -160,8 +163,18 @@ async function renewSession(host: HostAPI): Promise<void> {
   }
 }
 
+function renewEarly(host: HostAPI): void {
+  const until = Math.max(sessionUntil, readCached<number>(SESSION_KEY) ?? 0);
+  if (until - Date.now() > SESSION_EARLY || Date.now() - earlyTried < EARLY_PAUSE) {
+    return;
+  }
+  earlyTried = Date.now();
+  runJob<SessionState>(host, 'account/session', {body: {early: true}}, 0).then(rememberSession).catch(() => undefined);
+}
+
 function ensureSession(host: HostAPI): Promise<void> {
   if (sessionValid()) {
+    renewEarly(host);
     return Promise.resolve();
   }
   if (!pendingSession) {

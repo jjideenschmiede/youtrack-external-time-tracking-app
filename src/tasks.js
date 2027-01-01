@@ -13,6 +13,7 @@ const CALENDAR_CACHE = 'calendar:';
 const MIN_YEAR = 2000;
 const MAX_YEAR = 2100;
 const SESSION_MARGIN = 60 * 1000;
+const SESSION_EARLY = 12 * 60 * 1000;
 
 function done(result) {
   return {result: result};
@@ -227,10 +228,13 @@ exports.session = {
       return done({connected: true, validFor: null});
     }
     const validFor = credentials.expiresAt - SESSION_MARGIN - Date.now();
-    if (validFor > 0) {
+    const early = !!job.params.early && validFor < SESSION_EARLY;
+    if (validFor > 0 && !early) {
       return done({connected: true, validFor: validFor});
     }
-    return send(session.provider.verifyRequest());
+    const request = session.provider.verifyRequest();
+    request.renew = early;
+    return send(request);
   },
   next: (job, env, request, body) => {
     common.updateLock(env.user, providers.find(job.provider).parseVerify(body, env.credentials).lock);

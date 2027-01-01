@@ -186,7 +186,7 @@ function refresh(ctx, job, request, credentials, pendingCredentials) {
 }
 
 function send(ctx, job, request, credentials, pendingCredentials) {
-  if (canRefresh(providers.find(job.provider), request, credentials) && !isFresh(credentials)) {
+  if (canRefresh(providers.find(job.provider), request, credentials) && (request.renew || !isFresh(credentials))) {
     refresh(ctx, job, request, credentials, pendingCredentials);
     return;
   }

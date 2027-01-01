@@ -42,7 +42,7 @@ exports.httpHandler = {
       method: 'POST',
       path: 'session',
       handle: (ctx) => {
-        common.respond(ctx, (lang) => jobs.start(ctx, lang, 'session', {}));
+        common.respond(ctx, (lang) => jobs.start(ctx, lang, 'session', {early: !!common.requestBody(ctx).early}));
       }
     },
     {

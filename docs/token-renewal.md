@@ -17,13 +17,13 @@ What the code does not show about the OAuth connection to Clockodo and why the r
 
 ## Rules that follow from this
 
-1. Never send a refresh token twice. A renewal takes two steps in two transactions. The request that needs a new token only writes a claim with a random value into `timeTrackingRenewal` and waits in its job (`job.waiting`, `job.claim`). A later poll of that job sends the token request, and only if the saved claim is still its own and at least `RENEWAL_SETTLE` (1 second) old. Of several requests that claimed together one value remains, so one of them sends. All others wait and continue with the renewed token.
+1. Never send a refresh token twice. A renewal takes two steps in two transactions. The request that needs a new token only writes a claim with a random value into `timeTrackingRenewal` and waits in its job (`job.waiting`, `job.claim`). A later poll of that job sends the token request, and only if the saved claim is still its own and at least `RENEWAL_SETTLE` (400 milliseconds) old. Handlers take 10 to 40 milliseconds, the settle time has to stay well above that. Of several requests that claimed together one value remains, so one of them sends. All others wait and continue with the renewed token.
 2. A claim that was never sent is given up after `RENEWAL_CLAIM` (10 seconds), a sent renewal holds the lease for `RENEWAL_LEASE` (3 minutes). The lease must be longer than the longest time a token request can take: the request has a timeout of 20 seconds (`OAUTH_TIMEOUT`) and YouTrack may repeat it after a network error.
 3. A request that gets `401` although a newer token has been saved in the meantime is repeated with that token and does not renew again.
 4. The widgets ask `account/session` before they call the time tracking system. The call renews the token if needed and answers how long it is valid. The answer is kept in the app storage of YouTrack (`host.storage`), which all widgets and tabs of a user share, and a widget that renews leaves a short claim there, so widgets that open at the same time wait for it. This only saves requests, the claim on the server is the protection.
-5. The clock reminder rule has no poll, it takes the lease and sends in one step. It can only collide with a widget that claims in the same moment while Clockodo needs longer than a second to answer.
+5. The clock reminder rule has no poll, it takes the lease and sends in one step. It can only collide with a widget that claims in the same moment while Clockodo needs longer than the settle time to answer.
 
-The price: a request that finds an expired token takes at least one second longer. The access token lives for one hour.
+The price: a request that finds an expired token takes about half a second longer. The access token lives for one hour. To keep users from meeting an expired token while they work, a widget that sees less than 10 minutes left asks `account/session` with `early` in the background. The server then renews although the token is still valid, and all other requests go on with the old token. Only the first request after a break of more than about 50 minutes waits for a renewal.
 
 What cannot be prevented: if YouTrack stops between sending the renewal and saving the answer, the new refresh token is lost and the user must reconnect.
 
