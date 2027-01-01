@@ -56,9 +56,14 @@ function reusable(job, now) {
   return now - (job.finished || 0) > (job.delivered ? HINT_REUSE_AFTER : UNREAD_REUSE_AFTER);
 }
 
-function hintedSlot(user, hint) {
+function hintIndex(hint) {
   const index = /^\d{1,2}$/.test(String(hint || '')) ? Number(hint) : -1;
-  if (index < 0 || index >= SLOTS) {
+  return index >= 0 && index < SLOTS ? index : null;
+}
+
+function hintedSlot(user, hint) {
+  const index = hintIndex(hint);
+  if (index === null) {
     return null;
   }
   const now = Date.now();
@@ -98,7 +103,11 @@ function pickSlot(user, hint) {
     }
   }
   if (free.length > 0) {
-    return free[Math.floor(Math.random() * free.length)];
+    const wanted = hintIndex(hint);
+    if (wanted === null) {
+      return free[Math.floor(Math.random() * free.length)];
+    }
+    return free.sort((a, b) => (a - wanted + SLOTS) % SLOTS - (b - wanted + SLOTS) % SLOTS)[0];
   }
   const taken = finished.length > 0 ? finished : pending;
   const oldest = taken.sort((a, b) => a.expires - b.expires).slice(0, REUSABLE_SLOTS);
