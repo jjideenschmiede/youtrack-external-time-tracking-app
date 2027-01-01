@@ -11,7 +11,7 @@ What the code does not show about the OAuth connection to Clockodo and why the r
 
 ## Facts about YouTrack
 
-- YouTrack runs requests of the same user in parallel, each in its own transaction on its own snapshot. Two handlers that start together both read the user as it was before, so "read the lease, then set it, then send" lets both send. Measured on 2027-01-01 on the local instance: eight parallel requests with an expired token redeemed the refresh token more than once and Clockodo revoked the account.
+- YouTrack runs requests of the same user in parallel, each in its own transaction on its own snapshot. Two handlers that start together both read the user as it was before, so "read the lease, then set it, then send" lets both send. Measured on 2027-01-01 on the local instance: eight parallel requests with an expired token ended with `Token has been revoked` from Clockodo, its answer to a refresh token that was redeemed twice.
 - On commit the later transaction wins for a property both changed. There is one exception: when both set a property that was empty, the second one fails with `ConstraintsValidationException ... Index [declaration, container] must be unique` and the request ends with an error. That is why the lease is set to `0` and never to `null`.
 - An asynchronous request (`postAsync`) leaves as soon as the handler calls it.
 
@@ -37,7 +37,7 @@ What cannot be prevented: if YouTrack stops between sending the renewal and savi
 
 | Date | Where | Answer of Clockodo | Meaning |
 | --- | --- | --- | --- |
-| 2027-01-01 | local test instance, after eight parallel requests with an expired token | `400 invalid_grant: The refresh token is invalid.: Token has been revoked` | The refresh token was redeemed twice, Clockodo then revokes the whole authorization. This is the logout users saw in production. |
+| 2027-01-01 | local test instance, after eight parallel requests with an expired token | `400 invalid_grant: The refresh token is invalid.: Token has been revoked` | Clockodo answers like this once a refresh token was redeemed twice and then revokes the whole authorization. We assume the logouts in production have the same cause, the answer of Clockodo there was not recorded before 1.13.1. |
 | 2027-01-01 | local test instance | `400 invalid_grant: The refresh token is invalid.: Cannot decrypt the refresh token` | Clockodo could not decrypt the token at all. A refresh token that was redeemed twice is answered as revoked (row above), so this one was not caused by a double renewal. Either the key on the side of Clockodo changed or the saved token was damaged. |
 
 The wording matches the PHP library `league/oauth2-server`, whose refresh tokens also expire on their own (one month by default) with the hint `Token has expired`. Add every new rejection here with its reason, the reason is shown to the user since 1.13.1.
