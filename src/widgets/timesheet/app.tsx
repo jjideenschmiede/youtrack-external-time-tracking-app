@@ -11,7 +11,8 @@ import newWindowIcon from '@jetbrains/icons/new-window';
 import pencilIcon from '@jetbrains/icons/pencil';
 import stopIcon from '@jetbrains/icons/stop';
 import {Elapsed} from '../common/elapsed';
-import {createApi} from '../common/api';
+import {cacheKeys, createApi} from '../common/api';
+import {readCached} from '../common/cache';
 import {AiBadge} from '../common/ai-badge';
 import {AccountForm} from '../common/account-form';
 import {EntryForm} from '../common/entry-form';
@@ -32,7 +33,7 @@ import {CalendarChips} from '../common/calendar-chips';
 import {canEdit} from '../common/editable';
 import {absenceLabel} from '../common/calendar';
 import {AbsenceForm} from './absence-form';
-import type {AbsenceBalance, AbsenceDay, AbsenceInput, AccountStatus, Calendar, EntryInput, TimeEntry} from '../common/types';
+import type {AbsenceBalance, AbsenceDay, AbsenceInput, AccountStatus, Calendar, EntryForm as EntryFormSchema, EntryInput, TimeEntry} from '../common/types';
 import {t} from '../common/i18n';
 
 const host = await YTApp.register();
@@ -129,7 +130,8 @@ const EntryRow: React.FC<{
 const AppComponent: React.FunctionComponent = () => {
   const api = useMemo(() => createApi(host), []);
   const loadForm = useCallback(() => api.getEntryForm(), [api]);
-  const [status, setStatus] = useState<AccountStatus | null>(null);
+  const [formSchema, setFormSchema] = useState<EntryFormSchema | null>(null);
+  const [status, setStatus] = useState<AccountStatus | null>(() => readCached<AccountStatus>(cacheKeys.status));
   const [weekStart, setWeekStart] = useState<Date>(() => startOfWeek(new Date()));
   const [entries, setEntries] = useState<TimeEntry[] | null>(null);
   const [calendar, setCalendar] = useState<Calendar | null>(null);
@@ -150,13 +152,23 @@ const AppComponent: React.FunctionComponent = () => {
       .catch(e => setError(e instanceof Error ? e.message : t('statusLoadFailed')));
   }, [api]);
 
+  const refreshForm = useCallback(() => {
+    api.getEntryForm().then(setFormSchema).catch(() => undefined);
+  }, [api]);
+
   const loadEntries = useCallback(async () => {
     setLoading(true);
     setError(null);
+    const weekEndKey = dateKey(addDays(weekStart, DAYS_PER_WEEK - 1));
+    const cachedWeek = readCached<{entries: TimeEntry[]}>(cacheKeys.entries(weekStart));
+    if (cachedWeek) {
+      setEntries(cachedWeek.entries);
+      setCalendar(readCached<Calendar>(cacheKeys.calendar(dateKey(weekStart), weekEndKey)));
+    }
     try {
       const [result, nextCalendar] = await Promise.all([
         api.getEntries(weekStart, addDays(weekStart, DAYS_PER_WEEK)),
-        api.getCalendar(dateKey(weekStart), dateKey(addDays(weekStart, DAYS_PER_WEEK - 1))).catch(() => null)
+        api.getCalendar(dateKey(weekStart), weekEndKey).catch(() => null)
       ]);
       setEntries(result.entries);
       setCalendar(nextCalendar);
@@ -197,17 +209,24 @@ const AppComponent: React.FunctionComponent = () => {
     }
   }, [connected, loadEntries]);
 
+  useEffect(() => {
+    if (connected) {
+      refreshForm();
+    }
+  }, [connected, refreshForm]);
+
   const submit = useCallback(async (input: EntryInput) => {
     await api.createEntry(input);
     setDialogOpen(false);
     host.alert(t('entrySaved'));
+    refreshForm();
     const entryWeek = startOfWeek(new Date(input.start));
     if (entryWeek.getTime() === weekStart.getTime()) {
       await loadEntries();
     } else {
       setWeekStart(entryWeek);
     }
-  }, [api, loadEntries, weekStart]);
+  }, [api, loadEntries, refreshForm, weekStart]);
 
   const submitEdit = useCallback(async (input: EntryInput) => {
     if (!editing) {
@@ -376,6 +395,7 @@ const AppComponent: React.FunctionComponent = () => {
             defaultText=""
             projectKey={null}
             loadForm={loadForm}
+            initialSchema={formSchema}
             editEntry={editing}
             submitLabel={t('save')}
             onSubmit={submitEdit}
@@ -432,6 +452,7 @@ const AppComponent: React.FunctionComponent = () => {
             defaultText=""
             projectKey={null}
             loadForm={loadForm}
+            initialSchema={formSchema}
             onSubmit={submit}
             onCancel={() => setDialogOpen(false)}
           />

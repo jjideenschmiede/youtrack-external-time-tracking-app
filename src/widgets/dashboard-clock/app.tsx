@@ -6,9 +6,10 @@ import Link from '@jetbrains/ring-ui-built/components/link/link';
 import Tag from '@jetbrains/ring-ui-built/components/tag/tag';
 import stopIcon from '@jetbrains/icons/stop';
 import {Elapsed} from '../common/elapsed';
-import {createApi} from '../common/api';
+import {cacheKeys, createApi} from '../common/api';
+import {readCached} from '../common/cache';
 import {formatTime} from '../common/duration';
-import type {RunningClock} from '../common/types';
+import type {AccountStatus, RunningClock} from '../common/types';
 import {t} from '../common/i18n';
 
 const REFRESH_MS = 60000;
@@ -29,8 +30,13 @@ function description(clock: RunningClock): string {
 
 const AppComponent: React.FunctionComponent = () => {
   const api = useMemo(() => createApi(host), []);
-  const [connected, setConnected] = useState<boolean | null>(null);
-  const [clock, setClock] = useState<RunningClock | null>(null);
+  const [connected, setConnected] = useState<boolean | null>(() => {
+    const cached = readCached<AccountStatus>(cacheKeys.status);
+    return cached ? !!cached.account : null;
+  });
+  const [clock, setClock] = useState<RunningClock | null>(
+    () => readCached<{clock: RunningClock | null}>(cacheKeys.clock)?.clock ?? null
+  );
   const [error, setError] = useState<string | null>(null);
   const [stopping, setStopping] = useState(false);
 

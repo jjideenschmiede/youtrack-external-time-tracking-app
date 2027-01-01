@@ -1,4 +1,4 @@
-import React, {memo, useCallback, useEffect, useMemo, useRef, useState} from 'react';
+import React, {Suspense, lazy, memo, useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import Button from '@jetbrains/ring-ui-built/components/button/button';
 import Banner from '@jetbrains/ring-ui-built/components/banner/banner';
 import LoaderInline from '@jetbrains/ring-ui-built/components/loader-inline/loader-inline';
@@ -8,16 +8,21 @@ import pencilIcon from '@jetbrains/icons/pencil';
 import playIcon from '@jetbrains/icons/play';
 import stopIcon from '@jetbrains/icons/stop';
 import {Elapsed} from '../common/elapsed';
-import {createApi} from '../common/api';
-import {AccountForm} from '../common/account-form';
-import {EntryForm} from '../common/entry-form';
-import {TimeDialog} from '../common/time-dialog';
+import {cacheKeys, createApi} from '../common/api';
+import {readCached, writeCached} from '../common/cache';
 import {AiBadge} from '../common/ai-badge';
 import {formatDuration, formatShortDate} from '../common/duration';
 import {loadIssueContext, type IssueContext} from '../common/issue-context';
 import {canEdit} from '../common/editable';
 import type {AccountStatus, EntryForm as EntryFormSchema, EntryInput, IssueEntry, IssueSummary} from '../common/types';
 import {t} from '../common/i18n';
+
+const loadEntryForm = () => import('../common/entry-form');
+const loadAccountForm = () => import('../common/account-form');
+const loadTimeDialog = () => import('../common/time-dialog');
+const EntryForm = lazy(() => loadEntryForm().then(module => ({default: module.EntryForm})));
+const AccountForm = lazy(() => loadAccountForm().then(module => ({default: module.AccountForm})));
+const TimeDialog = lazy(() => loadTimeDialog().then(module => ({default: module.TimeDialog})));
 
 const host = await YTApp.register();
 
@@ -122,9 +127,9 @@ const AppComponent: React.FunctionComponent = () => {
   const [prefetched, setPrefetched] = useState<EntryFormSchema | null>(null);
   const [modalReady, setModalReady] = useState(false);
   const [closing, setClosing] = useState(false);
-  const [summary, setSummary] = useState<IssueSummary | null>(null);
+  const [summary, setSummary] = useState<IssueSummary | null>(() => readCached<IssueSummary>(cacheKeys.issue()));
   const [status, setStatus] = useState<AccountStatus | null>(null);
-  const [issue, setIssue] = useState<IssueContext | null>(null);
+  const [issue, setIssue] = useState<IssueContext | null>(() => readCached<IssueContext>(cacheKeys.issueContext()));
   const [error, setError] = useState<string | null>(null);
   const [mode, setMode] = useState<Mode>('view');
   const [expanded, setExpanded] = useState(false);
@@ -138,6 +143,7 @@ const AppComponent: React.FunctionComponent = () => {
         : await api.setEstimationField(nextIssue.estimationField).catch(() => loadedSummary);
       setSummary(nextSummary);
       setIssue(nextIssue);
+      writeCached(cacheKeys.issueContext(), nextIssue);
       if (needsRefresh(nextSummary) && await claimRefresh(nextIssue.id)) {
         api.refreshIssue()
           .then(async result => {
@@ -155,6 +161,12 @@ const AppComponent: React.FunctionComponent = () => {
   useEffect(() => {
     load();
   }, [load]);
+
+  const warmForm = useCallback(() => {
+    loadEntryForm().catch(() => undefined);
+    loadTimeDialog().catch(() => undefined);
+    loadForm().catch(() => undefined);
+  }, [loadForm]);
 
   const openEntry = useCallback(async () => {
     setOpening(true);
@@ -294,7 +306,7 @@ const AppComponent: React.FunctionComponent = () => {
         <div className="panel-header">
           <span className="panel-title">{account.providerName}</span>
           {mode !== 'connect' && (
-            <span className="panel-actions">
+            <span className="panel-actions" onPointerEnter={warmForm} onFocus={warmForm}>
               {clockHere && clock
                 ? (
                   <span className="panel-clock">
@@ -317,7 +329,8 @@ const AppComponent: React.FunctionComponent = () => {
         </div>
       )}
 
-      {mode === 'add' && account && (
+      <Suspense fallback={mode === 'connect' ? <LoaderInline/> : null}>
+        {mode === 'add' && account && (
         <TimeDialog title={dialogTitle(editing, timing)} hidden={!modalReady || closing} onClose={closeEntry}>
           <EntryForm
             key={editing ? editing.id : String(timing)}
@@ -336,7 +349,7 @@ const AppComponent: React.FunctionComponent = () => {
         </TimeDialog>
       )}
 
-      {mode === 'connect' && (
+        {mode === 'connect' && (
         status
           ? (
             <AccountForm
@@ -352,6 +365,7 @@ const AppComponent: React.FunctionComponent = () => {
           )
           : <LoaderInline/>
       )}
+      </Suspense>
 
       <div className="panel-fields">
         <span className="ett-label">{t('total')}</span>
