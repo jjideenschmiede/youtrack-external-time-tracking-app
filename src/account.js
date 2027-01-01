@@ -40,6 +40,14 @@ exports.httpHandler = {
     {
       scope: 'global',
       method: 'POST',
+      path: 'session',
+      handle: (ctx) => {
+        common.respond(ctx, (lang) => jobs.start(ctx, lang, 'session', {}));
+      }
+    },
+    {
+      scope: 'global',
+      method: 'POST',
       path: 'disconnect',
       handle: (ctx) => {
         common.respond(ctx, (lang) => {

@@ -9,7 +9,7 @@ const CACHE_MAX_AGE = 24 * 3600 * 1000;
 const CACHE_MAX_KEYS = 80;
 const MAX_LABEL_LENGTH = 200;
 const MAX_NOTE_LENGTH = 512;
-const RENEWAL_LEASE = 20 * 1000;
+const RENEWAL_LEASE = 3 * 60 * 1000;
 const OAUTH_CALLBACK_PATTERN = /^https?:\/\/[^\s?#]+\/api\/appResources\/[^\s?#/]+\/widgets\/oauth-callback\/index\.html$/;
 const OAUTH_CLIENT_MAX_AGE = 30 * 24 * 3600 * 1000;
 

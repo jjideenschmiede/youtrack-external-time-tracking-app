@@ -12,6 +12,7 @@ const REUSABLE_SLOTS = 8;
 const MAX_PAGES = 8;
 const REFRESH_MARGIN = 60 * 1000;
 const REFRESH_REJECTED = [400, 401];
+const HINT_REUSE_AFTER = 5 * 1000;
 
 function slotName(index) {
   return 'timeTrackingJob' + index;
@@ -44,7 +45,34 @@ function writeJob(user, job) {
   user.extensionProperties[slotName(slotOf(job.id))] = expires + ';' + JSON.stringify(job);
 }
 
-function pickSlot(user) {
+function hintedSlot(user, hint) {
+  const index = /^\d{1,2}$/.test(String(hint || '')) ? Number(hint) : -1;
+  if (index < 0 || index >= SLOTS) {
+    return null;
+  }
+  const now = Date.now();
+  const slot = readSlot(user, index);
+  if (!slot || slot.expires <= now) {
+    return index;
+  }
+  const job = common.parseJson(slot.body, null);
+  const reusable = !job || (job.hinted && job.status !== 'pending' && now - (job.finished || 0) > HINT_REUSE_AFTER);
+  return reusable ? index : null;
+}
+
+function requestedSlot(ctx) {
+  try {
+    return ctx.request && typeof ctx.request.getParameter === 'function' ? ctx.request.getParameter('slot') : null;
+  } catch {
+    return null;
+  }
+}
+
+function pickSlot(user, hint) {
+  const hinted = hintedSlot(user, hint);
+  if (hinted !== null) {
+    return hinted;
+  }
   const now = Date.now();
   const free = [];
   const taken = [];
@@ -91,6 +119,9 @@ function dispatch(ctx, job, request, credentials, pendingCredentials, renewing) 
   const connection = provider.connection(credentials, job.lang, request);
   const query = provider.pageQuery(request);
   job.request = request;
+  if (!request.oauth) {
+    job.token = pendingCredentials || !credentials ? null : credentials.expiresAt || null;
+  }
   ctx.store('jobId', job.id);
   ctx.store('renewing', renewing && !pendingCredentials ? String(credentials.expiresAt) : '');
   if (pendingCredentials) {
@@ -178,8 +209,11 @@ function renewedCredentials(user, provider, job, response, credentials, pendingC
     return i18n.fail('providerNoToken', {provider: provider.name});
   }
   if (response && REFRESH_REJECTED.indexOf(response.code) !== -1) {
-    console.warn('external-time-tracking: token renewal rejected with ' + response.code + ' ' + rejectionReason(response));
-    return i18n.fail('providerAuthorizationExpired', {provider: provider.name});
+    const reason = rejectionReason(response);
+    console.warn('external-time-tracking: token renewal rejected with ' + response.code + ' ' + reason);
+    return reason
+      ? i18n.fail('providerAuthorizationRejected', {provider: provider.name, reason: response.code + ' ' + reason})
+      : i18n.fail('providerAuthorizationExpired', {provider: provider.name});
   }
   return provider.fail(response || {code: 0, response: null});
 }
@@ -217,8 +251,10 @@ function start(ctx, lang, kind, params) {
   if (user.extensionProperties.timeTrackingJobs) {
     user.extensionProperties.timeTrackingJobs = null;
   }
+  const hint = requestedSlot(ctx);
   const job = {
-    id: pickSlot(user).toString(36) + '-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8),
+    id: pickSlot(user, hint).toString(36) + '-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8),
+    hinted: hint !== null && hint !== undefined,
     kind: kind,
     lang: lang,
     params: params || {},
@@ -322,7 +358,11 @@ function onProviderResponse(ctx) {
     }
     if (response && response.code === 401 && !job.renewed && canRefresh(provider, request, credentials)) {
       job.renewed = true;
-      refresh(ctx, job, request, credentials, pendingCredentials);
+      if (!pendingCredentials && job.token && credentials.expiresAt !== job.token && isFresh(credentials)) {
+        dispatch(ctx, job, request, credentials, false);
+      } else {
+        refresh(ctx, job, request, credentials, pendingCredentials);
+      }
       writeJob(user, job);
       return;
     }
