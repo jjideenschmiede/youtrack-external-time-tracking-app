@@ -83,6 +83,12 @@ function startRenewal(user, claim) {
   user.extensionProperties.timeTrackingRenewal = (claim || Math.random().toString(36).slice(2, 10)) + ':' + started + ':' + started;
 }
 
+function keepAlive(user, wanted) {
+  if (!!user.extensionProperties.timeTrackingKeepAlive !== wanted) {
+    user.extensionProperties.timeTrackingKeepAlive = wanted;
+  }
+}
+
 function releaseRenewal(user) {
   user.extensionProperties.timeTrackingRenewal = RENEWAL_IDLE;
 }
@@ -159,6 +165,7 @@ function saveConnection(user, lang, provider, profile, credentials) {
     connectedAt: Date.now()
   });
   user.extensionProperties.timeTrackingCredentials = JSON.stringify(credentials);
+  keepAlive(user, !!credentials.refreshToken);
   if (!sameAccount) {
     user.extensionProperties.timeTrackingPreferences = null;
     user.extensionProperties.timeTrackingCache = null;
@@ -250,6 +257,7 @@ function updateLock(user, lock) {
 function disconnect(user, lang) {
   user.extensionProperties.timeTrackingAccount = null;
   user.extensionProperties.timeTrackingCredentials = null;
+  keepAlive(user, false);
   releaseRenewal(user);
   user.extensionProperties.timeTrackingPreferences = null;
   user.extensionProperties.timeTrackingCache = null;
@@ -659,6 +667,7 @@ exports.renewalGranted = renewalGranted;
 exports.renewalClaimed = renewalClaimed;
 exports.startRenewal = startRenewal;
 exports.releaseRenewal = releaseRenewal;
+exports.keepAlive = keepAlive;
 exports.readAccount = readAccount;
 exports.openSession = openSession;
 exports.publicAccount = publicAccount;

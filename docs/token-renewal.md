@@ -41,3 +41,13 @@ What cannot be prevented: if YouTrack stops between sending the renewal and savi
 | 2027-01-01 | local test instance | `400 invalid_grant: The refresh token is invalid.: Cannot decrypt the refresh token` | Clockodo could not decrypt the token at all. A refresh token that was redeemed twice is answered as revoked (row above), so this one was not caused by a double renewal. Either the key on the side of Clockodo changed or the saved token was damaged. |
 
 The wording matches the PHP library `league/oauth2-server`, whose refresh tokens also expire on their own (one month by default) with the hint `Token has expired`. Add every new rejection here with its reason, the reason is shown to the user since 1.13.1.
+
+## Renewal in the background
+
+`src/token-keeper.js` is a scheduled rule that renews the token of every connected user before it expires, also when nobody uses the app. It exists for two reasons: no request has to wait for a renewal, and a connection does not die while a user is away, because the refresh token is used regularly and the registered client stays active (Clockodo deletes clients after 90 days without activity).
+
+- The rule runs every minute and renews one user per run, the limit YouTrack sets: a script can start only one asynchronous call. A user is due when the token has less than 25 minutes left, so one installation keeps about 35 users fresh. Users beyond that are renewed by the widgets as before.
+- A scheduled rule needs an issue to run on. The rule picks one of the 20 most recently updated issues as its anchor and does nothing with it. If that issue belongs to a project the app is not attached to, the run is skipped and the next minute picks again. An installation without issues gets no renewal in the background.
+- Users are found by the property `timeTrackingKeepAlive`. It is set when an account is connected and after every renewal a widget triggers, so users connected before this rule existed join with their first renewal. It is removed when Clockodo rejects the refresh token, so a dead connection is not asked again every minute.
+- The rule renews at 25 minutes, the widgets at about 13 minutes before the end, so both do not compete in normal operation. The rule takes the lease in one step. If a widget writes its claim in the same few milliseconds while the rule failed for the 12 minutes before, both could redeem the same refresh token. This is accepted.
+- The price: the refresh token is redeemed about 40 times a day per user instead of a few times on working days. Every renewal whose answer gets lost (YouTrack stops between request and answer, network failure) ends the connection, because Clockodo has already replaced the refresh token.

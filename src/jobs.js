@@ -220,6 +220,7 @@ function storeRenewal(ctx, user) {
   user.extensionProperties.timeTrackingCredentials = JSON.stringify(
     account.provider.oauth.parseToken(body, saved.clientId, saved)
   );
+  common.keepAlive(user, true);
 }
 
 function renewedCredentials(user, provider, job, response, credentials, pendingCredentials) {
