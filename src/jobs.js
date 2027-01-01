@@ -160,17 +160,20 @@ function canRefresh(provider, request, credentials) {
   return !!provider.oauth && !request.oauth && !!credentials && !!credentials.refreshToken;
 }
 
-function refresh(ctx, job, request, credentials, pendingCredentials) {
-  if (!pendingCredentials) {
-    if (common.renewalRunning(ctx.currentUser)) {
-      job.waiting = request;
-      return;
-    }
-    common.markRenewal(ctx.currentUser, true);
-  }
+function renew(ctx, job, request, credentials, pendingCredentials) {
   job.resume = request;
   job.renewing = credentials.expiresAt;
   dispatch(ctx, job, providers.find(job.provider).oauth.refreshRequest(credentials), credentials, pendingCredentials, true);
+}
+
+function refresh(ctx, job, request, credentials, pendingCredentials) {
+  if (pendingCredentials) {
+    renew(ctx, job, request, credentials, true);
+    return;
+  }
+  job.waiting = request;
+  job.stale = credentials.expiresAt;
+  job.claim = common.renewalRunning(ctx.currentUser) ? null : common.claimRenewal(ctx.currentUser);
 }
 
 function send(ctx, job, request, credentials, pendingCredentials) {
@@ -196,7 +199,7 @@ function storeRenewal(ctx, user) {
   if (!renewing) {
     return;
   }
-  common.markRenewal(user, false);
+  common.releaseRenewal(user);
   const response = ctx.response;
   const body = response && response.isSuccess ? common.parseJson(response.response, null) : null;
   const saved = savedCredentials(user);
@@ -376,7 +379,7 @@ function onProviderResponse(ctx) {
       } else {
         refresh(ctx, job, request, credentials, pendingCredentials);
       }
-      job.renewed = !job.waiting;
+      job.renewed = true;
       writeJob(user, job);
       return;
     }
@@ -422,9 +425,25 @@ function onProviderResponse(ctx) {
 
 function resumeWaiting(ctx, user, job) {
   const request = job.waiting;
+  const credentials = savedCredentials(user);
+  const renewedElsewhere = !!credentials && credentials.expiresAt !== job.stale && isFresh(credentials);
+  const granted = common.renewalGranted(user, job.claim);
+  if (!renewedElsewhere && !granted && (common.renewalClaimed(user, job.claim) || common.renewalRunning(user))) {
+    return;
+  }
   job.waiting = null;
   try {
-    send(ctx, job, request, savedCredentials(user), false);
+    if (renewedElsewhere) {
+      if (common.renewalClaimed(user, job.claim)) {
+        common.releaseRenewal(user);
+      }
+      dispatch(ctx, job, request, credentials, false);
+    } else if (granted && canRefresh(providers.find(job.provider), request, credentials)) {
+      common.startRenewal(user, job.claim);
+      renew(ctx, job, request, credentials, false);
+    } else {
+      send(ctx, job, request, credentials, false);
+    }
   } catch (e) {
     fail(job, e);
   }
@@ -437,7 +456,7 @@ function jobState(ctx, id) {
   if (!job) {
     return {status: 'lost'};
   }
-  if (job.status === 'pending' && job.waiting && !common.renewalRunning(user)) {
+  if (job.status === 'pending' && job.waiting) {
     resumeWaiting(ctx, user, job);
   }
   if (job.status === 'error') {

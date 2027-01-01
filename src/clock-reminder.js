@@ -132,7 +132,7 @@ exports.rule = entities.Issue.onSchedule({
       if (common.renewalRunning(user)) {
         return;
       }
-      common.markRenewal(user, true);
+      common.startRenewal(user);
       renewToken(ctx, user, clock, provider, credentials);
     } else {
       checkClock(ctx, user, clock, provider, credentials);
@@ -144,7 +144,7 @@ exports.rule = entities.Issue.onSchedule({
       if (!user) {
         return;
       }
-      common.markRenewal(user, false);
+      common.releaseRenewal(user);
       const account = common.readAccount(user);
       const provider = account ? account.provider : null;
       const credentials = common.parseJson(user.extensionProperties.timeTrackingCredentials, null);
