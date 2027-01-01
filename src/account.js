@@ -1,6 +1,14 @@
 const common = require('./common');
 const jobs = require('./jobs');
 
+function wantsEarly(ctx) {
+  try {
+    return !!common.requestBody(ctx).early;
+  } catch {
+    return false;
+  }
+}
+
 exports.httpHandler = {
   endpoints: [
     {
@@ -42,7 +50,7 @@ exports.httpHandler = {
       method: 'POST',
       path: 'session',
       handle: (ctx) => {
-        common.respond(ctx, (lang) => jobs.start(ctx, lang, 'session', {early: !!common.requestBody(ctx).early}));
+        common.respond(ctx, (lang) => jobs.start(ctx, lang, 'session', {early: wantsEarly(ctx)}));
       }
     },
     {

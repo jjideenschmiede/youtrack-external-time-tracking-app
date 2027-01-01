@@ -5,7 +5,8 @@ const i18n = require('./i18n');
 
 const HANDLER = 'onTokenRenewed';
 const RENEW_BEFORE = 25 * 60 * 1000;
-const REJECTED = [400, 401];
+const MINUTE = 60 * 1000;
+const RETRYABLE = [408, 429];
 const NO_ISSUES = 'created: 1970-01-01';
 const RECENT_ISSUES = 'sort by: updated desc';
 const ANCHOR_POOL = 20;
@@ -19,16 +20,25 @@ function renewable(user) {
   return {provider: connection.provider, credentials: credentials};
 }
 
+function turn() {
+  return Math.floor(Date.now() / MINUTE);
+}
+
+function rejected(response) {
+  return !!response && response.code >= 400 && response.code < 500 && RETRYABLE.indexOf(response.code) === -1;
+}
+
 function dueUser() {
   const due = [];
   const now = Date.now();
   entities.User.findByExtensionProperties({timeTrackingKeepAlive: true}).forEach((user) => {
-    const session = renewable(user);
+    const session = user.isBanned ? null : renewable(user);
     if (session && session.credentials.expiresAt - RENEW_BEFORE <= now && !common.renewalRunning(user)) {
       due.push(user);
     }
   });
-  return due.length > 0 ? due[Math.floor(Math.random() * due.length)] : null;
+  due.sort((a, b) => (a.login < b.login ? -1 : 1));
+  return due.length > 0 ? due[turn() % due.length] : null;
 }
 
 function anchorQuery() {
@@ -40,16 +50,17 @@ function anchorQuery() {
     if (issues.isEmpty()) {
       return NO_ISSUES;
     }
-    const anchor = issues.get(Math.floor(Math.random() * ANCHOR_POOL)) || issues.first();
+    const anchor = issues.get(turn() % ANCHOR_POOL) || issues.first();
     return 'issue id: ' + anchor.id;
-  } catch {
+  } catch (error) {
+    console.warn('token keeper found no issue to run on: ' + error);
     return NO_ISSUES;
   }
 }
 
 exports.rule = entities.Issue.onSchedule({
   title: 'Keep the connections to the time tracking system alive',
-  cron: '0 * * * * ?',
+  cron: '30 * * * * ?',
   search: anchorQuery,
   muteUpdateNotifications: true,
   modifyUpdatedProperties: false,
@@ -83,7 +94,8 @@ exports.rule = entities.Issue.onSchedule({
         user.extensionProperties.timeTrackingCredentials = JSON.stringify(
           session.provider.oauth.parseToken(body, session.credentials.clientId, session.credentials)
         );
-      } else if (response && REJECTED.indexOf(response.code) !== -1) {
+      } else if (rejected(response)) {
+        console.warn('token keeper stops for ' + user.login + ', the renewal was rejected with ' + response.code);
         common.keepAlive(user, false);
       }
     }

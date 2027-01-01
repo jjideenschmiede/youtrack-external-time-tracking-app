@@ -169,7 +169,15 @@ function renewEarly(host: HostAPI): void {
     return;
   }
   earlyTried = Date.now();
-  runJob<SessionState>(host, 'account/session', {body: {early: true}}, 0).then(rememberSession).catch(() => undefined);
+  readShared<number>(SESSION_KEY)
+    .then((shared) => {
+      if (shared && shared - Date.now() > SESSION_EARLY) {
+        sessionUntil = shared;
+        return undefined;
+      }
+      return runJob<SessionState>(host, 'account/session', {body: {early: true}}, 0).then(rememberSession);
+    })
+    .catch(() => undefined);
 }
 
 function ensureSession(host: HostAPI): Promise<void> {

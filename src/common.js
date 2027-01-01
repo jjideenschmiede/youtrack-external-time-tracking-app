@@ -11,7 +11,7 @@ const MAX_LABEL_LENGTH = 200;
 const MAX_NOTE_LENGTH = 512;
 const RENEWAL_LEASE = 3 * 60 * 1000;
 const RENEWAL_CLAIM = 10 * 1000;
-const RENEWAL_SETTLE = 400;
+const RENEWAL_SETTLE = 1000;
 const RENEWAL_IDLE = '0';
 const OAUTH_CALLBACK_PATTERN = /^https?:\/\/[^\s?#]+\/api\/appResources\/[^\s?#/]+\/widgets\/oauth-callback\/index\.html$/;
 const OAUTH_CLIENT_MAX_AGE = 30 * 24 * 3600 * 1000;
@@ -166,6 +166,7 @@ function saveConnection(user, lang, provider, profile, credentials) {
   });
   user.extensionProperties.timeTrackingCredentials = JSON.stringify(credentials);
   keepAlive(user, !!credentials.refreshToken);
+  releaseRenewal(user);
   if (!sameAccount) {
     user.extensionProperties.timeTrackingPreferences = null;
     user.extensionProperties.timeTrackingCache = null;

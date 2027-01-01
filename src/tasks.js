@@ -229,7 +229,7 @@ exports.session = {
     }
     const validFor = credentials.expiresAt - SESSION_MARGIN - Date.now();
     const early = !!job.params.early && validFor < SESSION_EARLY;
-    if (validFor > 0 && !early) {
+    if (validFor > 0 && (!early || common.renewalRunning(env.user))) {
       return done({connected: true, validFor: validFor});
     }
     const request = session.provider.verifyRequest();
